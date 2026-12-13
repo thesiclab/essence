@@ -124,6 +124,21 @@ class ProposalCase(unittest.TestCase):
             self.assertEqual(result['error']['code'], 'unsafe_store')
             self.assertNotIn('private identity text', json.dumps(result))
 
+    def portrait_with(self, old, new):
+        raw = self.doc.read_bytes().replace(old, new)
+        self.doc.write_bytes(raw)
+        (self.store / 'portrait.md.sha256').write_text(hashlib.sha256(raw).hexdigest() + '  portrait.md\n')
+
+    def test_code_spans_with_angle_brackets_are_text(self):
+        original = self.doc.read_bytes()
+        self.portrait_with(b'### 3. TRUST', b'- Run `gh pr checks <PR#>` and ``x ` <TICKET> ``, 3 < 4, <3.\n\n### 3. TRUST')
+        self.assertTrue(call('proposal.prepare', self.args)['ok'])
+        for html in (b'<div>', b'</p>', b'<img src=x>', b'<!DOCTYPE html>', b'`unclosed <details>'):
+            self.portrait_with(b'### 3. TRUST', b'- ' + html + b'\n\n### 3. TRUST')
+            self.assertEqual(call('proposal.prepare', self.args)['error']['code'], 'unsafe_store')
+            self.doc.write_bytes(original)
+            (self.store / 'portrait.md.sha256').unlink(missing_ok=True)
+
     def test_provider_never_receives_a_digest_of_unselected_sections(self):
         old = self.prepared()
         original = self.doc.read_bytes()
