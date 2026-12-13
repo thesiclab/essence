@@ -4,6 +4,13 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- The native store reads a portrait whose inline code holds angle brackets (`` `<PR#>` ``). Only real HTML tags count as raw HTML (#37).
+- Landscape triggers are found after a `Last updated:` line or a short intro in the header, and in section 11 lines of the ``- Title: `landscapes/x.md`. Triggers:`` shape. A landscape keeps up to 64 triggers (was 24) (#37).
+- Landscapes up to 256,000 bytes browse and edit (was 64,000), and synthesis accepts portraits up to 256,000 bytes (was 160,000), the same as browsing (#37).
+- The scan catches GitHub fine-grained tokens, Google API keys, GitLab tokens, 1Password service tokens, Telegram bot tokens and `password=`-style assignments (#37).
+
 ## [3.8.1] - 2026-12-11
 
 ### Changed
