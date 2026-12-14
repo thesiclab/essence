@@ -3,7 +3,6 @@ import datetime
 import os
 from pathlib import Path
 import runpy
-import stat
 import uuid
 
 import essence_store as store
@@ -18,20 +17,7 @@ def _current(book, path):
         info = os.stat('current.md', dir_fd=book, follow_symlinks=False)
     except FileNotFoundError:
         return None
-    if not stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid():
-        store.unsafe()
-    leaf = os.readlink('current.md', dir_fd=book)
-    prefix = path + '/sketchbook/'
-    if leaf.startswith(prefix):
-        leaf = leaf[len(prefix):]
-    if not store.MONTH.fullmatch(leaf):
-        store.unsafe()
-    try:
-        with store.fd_at(book, leaf, os.O_RDONLY) as fd:
-            store.private_file(fd, store.LIMIT_BYTES)
-    except FileNotFoundError:
-        store.unsafe()
-    return leaf
+    return store.current_month(book, path, info)[1]
 
 
 def _publish(book, dest, make_temp, *, replace=False):
@@ -81,8 +67,6 @@ def _append(book, path, meta, text, now, fmt):
 
     with store.fd_at(book, dest, os.O_RDWR | os.O_APPEND) as fd:
         info = store.private_file(fd, MONTH_LIMIT)
-        if info.st_mode & 0o077:
-            raise store.StoreError('unsafe_store', 'Restrict the selected month to its owner before appending.')
         size = info.st_size
         if size and os.pread(fd, 1, size - 1) != b'\n':
             entry = b'\n' + entry
@@ -90,6 +74,8 @@ def _append(book, path, meta, text, now, fmt):
             raise store.StoreError('conflict', 'Rotate this full month before appending another note.')
         if current and current != dest:
             _publish(book, 'current.md', lambda tmp: os.symlink(dest, tmp, dir_fd=book), replace=True)
+        if info.st_mode & 0o7777 != 0o600:
+            os.fchmod(fd, 0o600)
         store.write_bytes(fd, entry)
     return {'id': 'month:' + dest[:-3]}
 
@@ -110,12 +96,11 @@ def append(args):
         except fmt['Refused'] as exc:
             raise store.StoreError('invalid_request', str(exc)) from exc
         try:
-            os.mkdir('sketchbook', 0o700, dir_fd=root)
+            store.mkdir_at(root, 'sketchbook')
             os.fsync(root)
         except FileExistsError:
             pass
         with store.fd_at(root, 'sketchbook', os.O_RDONLY | os.O_DIRECTORY) as book:
-            store.check_owned(os.fstat(book))
             # Legacy note and rotation take this lock. Native operations always
             # acquire the canonical store lock first, then the sketchbook lock.
             with store.fd_at(book, '.lock', os.O_RDWR | os.O_CREAT) as lockfd:

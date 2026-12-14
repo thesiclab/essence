@@ -101,7 +101,7 @@ except c.store.StoreError as error: print(error.code)
         path.chmod(0o640)
         base = self.ok('browse.read', id=row['id'])['baseHash']
         self.ok('browse.edit', id=row['id'], baseHash=base, text='# Kept\n')
-        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_filtered_page_refuses_bytes_changed_after_its_digest(self):
         month = self.store / 'sketchbook/2026-12.md'

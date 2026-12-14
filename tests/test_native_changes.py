@@ -72,7 +72,7 @@ class Changes(unittest.TestCase):
         self.assertNotEqual(undone['transactionId'], tid)
         self.assertEqual([t['kind'] for t in self.history()], ['undo', 'approve'])
         self.assertEqual(self.original, self.doc.read_bytes())
-        self.assertEqual(self.doc.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(self.doc.stat().st_mode & 0o777, 0o600)
         self.assertFalse(self.stamp.exists())
         self.assertEqual(self.ok('proposal.cursors', **self.key)['accepted'], [args['source']])
         self.assertEqual(self.call('history.undo', transactionId=tid)['error']['code'], 'conflict')
@@ -213,7 +213,7 @@ j.swap = stop''')
         self.assertEqual(self.doc.read_bytes(), self.original)
         self.assertEqual(self.history(), [])
 
-    def test_replacement_preserves_xattrs_owner_group_and_mode(self):
+    def test_replacement_is_private_and_preserves_xattrs_owner_and_group(self):
         key = 'user.essence-test'
         if sys.platform == 'darwin':
             subprocess.run(['xattr', '-w', key, 'private-note', self.doc], check=True)
@@ -223,8 +223,8 @@ j.swap = stop''')
         original = self.doc.stat()
         self.ok('proposal.approve', proposalId=self.record(**self.stage_args(1)))
         replaced = self.doc.stat()
-        self.assertEqual((replaced.st_uid, replaced.st_gid, replaced.st_mode),
-                         (original.st_uid, original.st_gid, original.st_mode))
+        self.assertEqual((replaced.st_uid, replaced.st_gid, replaced.st_mode & 0o777),
+                         (original.st_uid, original.st_gid, 0o600))
         note = (subprocess.check_output(['xattr', '-p', key, self.doc]).strip() if sys.platform == 'darwin'
                 else os.getxattr(self.doc, key))
         self.assertEqual(note, b'private-note')

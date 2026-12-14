@@ -59,7 +59,6 @@ def folder(root, kind):
         yield root
     else:
         with store.fd_at(root, FOLDERS[kind], os.O_RDONLY | os.O_DIRECTORY) as fd:
-            store.check_owned(os.fstat(fd))
             yield fd
 
 
@@ -304,7 +303,7 @@ def replace_at(parent, leaf, data, expected, db):
     # Exchange rather than replace: a lock-free editor's inode is never
     # unlinked. Keep the displaced inode (including later writes to open FDs).
     if not expected[4] & stat.S_IWUSR:
-        store.unsafe()
+        store.unsafe(store.path_at(parent, leaf), 'owner is not allowed to write')
     slot = 'previous-landscape-' + secrets.token_hex(16)
     store.new_file(db, slot, data)
     exchanged = False
@@ -359,7 +358,7 @@ def browse_create(a):
     with store.open_store(a['path'], exclusive=True) as root:
         store.require_native(root)
         try:
-            os.mkdir(FOLDERS[kind], 0o700, dir_fd=root)
+            store.mkdir_at(root, FOLDERS[kind])
             os.fsync(root)
         except FileExistsError:
             pass

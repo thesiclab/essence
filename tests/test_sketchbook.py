@@ -98,8 +98,11 @@ class Base(unittest.TestCase):
 
 class RotateTest(Base):
     def test_month_change(self):
+        os.chmod(self.jan, 0o640)
         self.assertEqual(self.rotate("2027-02-01 00:05"), "rotated")
         self.assertEqual(self.current(), "2027-02.md")
+        self.assertEqual(os.stat(self.jan).st_mode & 0o777, 0o640)
+        self.assertEqual(os.stat(os.path.join(self.dir, self.current())).st_mode & 0o777, 0o600)
 
     def test_carried_blocks(self):
         self.rotate("2027-02-01 00:05")
@@ -258,6 +261,14 @@ class NoteTest(Base):
         self.assertRegex(read(os.path.join(self.dir, "2027-02.md")),
                          r"\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2} CES?T the oven man came\n$")
         self.assertNotIn("oven man came", read(self.jan))
+
+    def test_append_makes_existing_month_and_new_lock_private(self):
+        os.chmod(self.jan, 0o640)
+        r = self.note('A private sketch.')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(read(self.jan).endswith(' A private sketch.\n'))
+        self.assertEqual(os.stat(self.jan).st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(os.path.join(self.dir, '.lock')).st_mode & 0o777, 0o600)
 
     def test_refuses_empty_and_missing(self):
         self.assertEqual(self.note("  ").returncode, 1)
