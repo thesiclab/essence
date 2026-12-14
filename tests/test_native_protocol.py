@@ -20,6 +20,8 @@ META = '.essence-store.json'
 
 class NativeStore(unittest.TestCase):
     def setUp(self):
+        # Fixtures are built owner-only, like a real store, so a host umask of 0002 (Ubuntu's default) does not turn
+        # them into stores the companion repairs.
         self.addCleanup(os.umask, os.umask(0o077))
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
