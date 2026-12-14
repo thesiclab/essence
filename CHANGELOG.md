@@ -4,6 +4,8 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [3.9.1] - 2026-12-13
+
 ### Fixed
 
 - The npm release check accepts an engine whose capabilities are newer than v1, such as `synthesis: 2`. It refused to publish 3.9.0 (#43).
