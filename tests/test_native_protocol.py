@@ -1,10 +1,12 @@
 """Exercise the installed-style isolated subprocess against disposable stores."""
+import errno
 import fcntl
 import json
 import os
 from pathlib import Path
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -18,15 +20,35 @@ META = '.essence-store.json'
 
 class NativeStore(unittest.TestCase):
     def setUp(self):
+        # Fixtures are built owner-only, like a real store, so a host umask of 0002 (Ubuntu's default) does not turn
+        # them into stores the companion repairs.
+        self.addCleanup(os.umask, os.umask(0o077))
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name).resolve()
         self.root = self.home / 'store'
         self.entry = REPO / WIRE['entry']
 
-    def raw(self, data):
-        p = subprocess.run([sys.executable, '-I', '-S', str(self.entry)], input=data,
-                           cwd=self.home, env={'HOME': str(self.home), 'PYTHONPATH': str(self.home)},
+    def raw(self, data, *, umask=0o022, foreign_owner=None):
+        cmd = [sys.executable, '-I', '-S', str(self.entry)]
+        if foreign_owner is not None:
+            program = '''
+import os, runpy, sys
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import essence_store as store
+check = store.check_entry
+def different_owner(st, path, *args, **kw):
+    if path == sys.argv[2]:
+        from unittest.mock import patch
+        with patch.object(os, 'getuid', return_value=os.getuid() + 1):
+            return check(st, path, *args, **kw)
+    return check(st, path, *args, **kw)
+store.check_entry = different_owner
+runpy.run_path(sys.argv[1], run_name='__main__')
+'''
+            cmd = [sys.executable, '-IBS', '-c', program, str(self.entry), foreign_owner]
+        p = subprocess.run(cmd, input=data, umask=umask, cwd=self.home,
+                           env={'HOME': str(self.home), 'PYTHONPATH': str(self.home)},
                            capture_output=True, timeout=5)
         self.assertEqual((0, b''), (p.returncode, p.stderr))
         self.assertLessEqual(len(p.stdout), 1024 * 1024)
@@ -143,7 +165,8 @@ class NativeStore(unittest.TestCase):
         self.assertEqual(self.call('store.inspect')['error']['code'], 'not_store')
 
     def test_private_neutral_create_and_no_overwrite(self):
-        self.assertEqual(self.call('store.create', scope='personal')['result']['kind'], 'native')
+        q = json.dumps(dict(v=1, id='test', op='store.create', args=dict(path=str(self.root), scope='personal')))
+        self.assertEqual(self.raw(q.encode(), umask=0o777)['result']['kind'], 'native')
         seed = (self.root / 'portrait.md').read_text()
         headings = [line for line in seed.splitlines() if line.startswith('### ')]
         self.assertEqual(len(headings), 11)
@@ -152,7 +175,7 @@ class NativeStore(unittest.TestCase):
         self.assertEqual(json.loads((self.root / META).read_text())['scope'], 'personal')
         for p in (self.root, *self.root.rglob('*')):
             self.assertFalse(p.is_symlink())
-            self.assertEqual(stat.S_IMODE(p.stat().st_mode) & 0o077, 0)
+            self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o700 if p.is_dir() else 0o600)
         (self.root / 'portrait.md').write_text('Keep this portrait.')
         self.assertEqual(self.call('store.create', scope='work')['error']['code'], 'conflict')
         self.assertEqual((self.root / 'portrait.md').read_text(), 'Keep this portrait.')
@@ -167,6 +190,71 @@ class NativeStore(unittest.TestCase):
             self.assertEqual(self.call(op, **args)['error']['code'], 'unsupported_format')
             self.assertEqual(list(self.root.iterdir()), [marker])
             self.assertEqual(marker.read_bytes(), data)
+
+    def test_repairs_and_reports_each_loose_mode_once(self):
+        self.call('store.create', scope='work')
+        fixtures = {
+            'strokes/undo-log.md': (0o664, 0o644, 'group-writable'),
+            'strokes/shared.md': (0o666, 0o644, 'group-writable and other-writable'),
+            'sketchbook/2026-01.md': (0o640, 0o600, 'group-readable'),
+        }
+        for rel, (mode, _, _) in fixtures.items():
+            p = self.root / rel
+            p.write_text(rel)
+            p.chmod(mode)
+        (self.root / 'sketchbook/current.md').symlink_to('2026-01.md')
+        (self.root / 'strokes').chmod(0o770)
+        reply = self.call('store.inspect')
+        self.assertEqual(reply['result']['kind'], 'native')
+        self.assertCountEqual(reply['warnings'], ['fixed: strokes was group-writable'] + [
+            f'fixed: {rel} was {reason}' for rel, (_, _, reason) in fixtures.items()])
+        self.assertEqual(stat.S_IMODE((self.root / 'strokes').stat().st_mode), 0o750)
+        for rel, (_, mode, _) in fixtures.items():
+            p = self.root / rel
+            self.assertEqual(p.read_text(), rel)
+            self.assertEqual(stat.S_IMODE(p.stat().st_mode), mode)
+        self.assertNotIn('warnings', self.call('store.inspect'))
+
+    def test_refuses_foreign_owned_file_without_repairing_it(self):
+        self.call('store.create', scope='work')
+        rel = 'strokes/foreign.md'
+        path = self.root / rel
+        path.touch(mode=0o600)
+        path.chmod(0o666)
+        q = dict(v=1, id='test', op='store.inspect', args=dict(path=str(self.root)))
+        reply = self.raw(json.dumps(q).encode(), foreign_owner=rel)
+        self.assertEqual(reply['error']['code'], 'unsafe_store')
+        self.assertIn(rel, reply['error']['message'])
+        self.assertIn('owned by another user', reply['error']['message'])
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o666)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux POSIX ACLs')
+    def test_refuses_access_and_default_acl_write_grants(self):
+        self.call('store.create', scope='work')
+        acl = struct.pack('<I', 2) + b''.join(struct.pack('<HHI', *entry) for entry in (
+            (1, 7, 0xffffffff), (2, 6, os.getuid() + 1), (4, 0, 0xffffffff),
+            (16, 6, 0xffffffff), (32, 0, 0xffffffff)))
+        path = self.root / 'strokes/acl.md'
+        path.touch(mode=0o600)
+        for path, kind in ((path, 'access'), (self.root / 'strokes', 'default'), (self.home, 'default')):
+            with self.subTest(kind=kind, path=path.name):
+                key = 'system.posix_acl_' + kind
+                try:
+                    os.setxattr(path, key, acl)
+                except OSError as exc:
+                    if exc.errno == errno.ENOTSUP:
+                        self.skipTest('temporary filesystem does not support POSIX ACLs')
+                    raise
+                try:
+                    before = os.getxattr(path, key), path.stat().st_mode
+                    reply = self.call('store.inspect')
+                    self.assertEqual(reply['error']['code'], 'unsafe_store')
+                    shown = path.relative_to(self.root) if path.is_relative_to(self.root) else path
+                    self.assertIn(str(shown), reply['error']['message'])
+                    self.assertIn('ACL', reply['error']['message'])
+                    self.assertEqual((os.getxattr(path, key), path.stat().st_mode), before)
+                finally:
+                    os.removexattr(path, key)
 
     def test_legacy_round_trip_preserves_custom_content_and_local_pointer(self):
         self.legacy()
@@ -241,10 +329,14 @@ class NativeStore(unittest.TestCase):
         outside = self.home / 'private'
         outside.write_text('private')
         link = self.root / 'bad'
-        for make in (lambda: link.symlink_to(outside), lambda: os.link(outside, link), lambda: os.mkfifo(link)):
+        for make, reason in ((lambda: link.symlink_to(outside), 'symbolic link'),
+                             (lambda: os.link(outside, link), 'hardlinked file'),
+                             (lambda: os.mkfifo(link), 'special file')):
             make()
-            self.assertEqual(self.call('store.inspect')['error']['code'], 'unsafe_store')
-            self.assertEqual(self.call('store.migrate', fromFormat=0)['error']['code'], 'unsafe_store')
+            for op, args in [('store.inspect', {}), ('store.migrate', {'fromFormat': 0})]:
+                error = self.call(op, **args)['error']
+                self.assertEqual(error['code'], 'unsafe_store')
+                self.assertIn(f'bad: {reason}', error['message'])
             link.unlink()
         book = self.root / 'sketchbook/current.md'
         book.unlink()
@@ -292,7 +384,10 @@ class NativeStore(unittest.TestCase):
         self.legacy()
         self.home.chmod(0o777)
         try:
-            self.assertEqual(self.call('store.inspect')['error']['code'], 'unsafe_store')
+            error = self.call('store.inspect')['error']
+            self.assertEqual(error['code'], 'unsafe_store')
+            self.assertIn(f'{self.home}: ancestor is writable', error['message'])
+            self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o777)
         finally:
             self.home.chmod(0o700)
 

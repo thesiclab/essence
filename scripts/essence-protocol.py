@@ -37,7 +37,7 @@ def describe(args):
         version = '0.0.0-development'
     except ValueError:
         raise store.StoreError('unavailable', 'Reinstall the companion with a valid package manifest.')
-    return {'packageVersion': version, 'protocol': {'major': 1, 'minor': 0},
+    return {'packageVersion': version, 'protocol': {'major': 1, 'minor': 1},
             'storeFormats': {'read': [0, 1], 'write': [1]}, 'capabilities': CAPABILITIES}
 
 
@@ -78,6 +78,18 @@ def object_pairs(pairs):
 
 
 def reply(raw):
+    notices = {}
+    token = store.repairs.set(notices)
+    try:
+        response = dispatch(raw)
+    finally:
+        store.repairs.reset(token)
+    if notices:
+        response['warnings'] = list(notices.values())
+    return response
+
+
+def dispatch(raw):
     rid = None
     try:
         if len(raw) > LIMIT:

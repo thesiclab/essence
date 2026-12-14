@@ -28,6 +28,7 @@
 # Gone since v3: observations.jsonl and the two hooks that wrote it.
 # =============================================================================
 set -euo pipefail
+umask 077
 # This implementation is for Claude Code only. Never reinterpret a saved
 # runner (including an explicitly empty one) as consent to use Claude.
 if [[ "${ESSENCE_SYNTH_RUNNER-claude}" != claude ]]; then
@@ -61,15 +62,42 @@ if [ -z "$TRANSCRIPT" ] || [ ! -f "$TRANSCRIPT" ]; then
   echo "Essence: no transcript to read; nothing to synthesize." >&2; exit 3
 fi
 
+# Snapshot and restore bytes without importing the source's sharing mode.
+private_copy() {
+  local dest="$1" src
+  shift
+  for src in "$@"; do
+    [ -f "$src" ] || continue
+    install -p -m 600 -- "$src" "$dest"
+  done
+}
+
+# Claude can write in place without changing the file's mode.
+private_edit() {
+  python3 - "$1" <<'PY'
+import os, stat, sys
+
+path = sys.argv[1]
+fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+        sys.exit(f'Essence: unsafe edited file: {path}')
+    os.fchmod(fd, 0o600)
+finally:
+    os.close(fd)
+PY
+}
 ESSENCE_DIR="$REAL_DIR"
 if [ "$DRY" = 1 ]; then
   ESSENCE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/essence-dry.XXXXXX")"
-  cp -p "$REAL_DIR/portrait.md" "$ESSENCE_DIR/"
+  private_copy "$ESSENCE_DIR/" "$REAL_DIR/portrait.md"
   mkdir -p "$ESSENCE_DIR/landscapes"
-  cp -p "$REAL_DIR"/landscapes/*.md "$ESSENCE_DIR/landscapes/" 2>/dev/null || true
-  mkdir -p "$ESSENCE_DIR/strokes"; cp -p "$REAL_DIR"/strokes/*.md "$ESSENCE_DIR/strokes/" 2>/dev/null || true
-  mkdir -p "$ESSENCE_DIR/brushes"; cp -p "$REAL_DIR"/brushes/*.md "$ESSENCE_DIR/brushes/" 2>/dev/null || true
-  [ -f "$REAL_DIR/synth-state.json" ] && cp -p "$REAL_DIR/synth-state.json" "$ESSENCE_DIR/"
+  private_copy "$ESSENCE_DIR/landscapes/" "$REAL_DIR"/landscapes/*.md
+  mkdir -p "$ESSENCE_DIR/strokes" "$ESSENCE_DIR/brushes"
+  private_copy "$ESSENCE_DIR/strokes/" "$REAL_DIR"/strokes/*.md
+  private_copy "$ESSENCE_DIR/brushes/" "$REAL_DIR"/brushes/*.md
+  [ -f "$REAL_DIR/synth-state.json" ] && private_copy "$ESSENCE_DIR/" "$REAL_DIR/synth-state.json"
   echo "Essence: DRY RUN on a copy in $ESSENCE_DIR (the real portrait is not touched)" >&2
 fi
 PORTRAIT="$ESSENCE_DIR/portrait.md"
@@ -116,14 +144,14 @@ fi
 
 # --- copies to go back to ------------------------------------------------------------------------------
 BEFORE="$SNAP_DIR/$TS-before.md"
-cp -p "$PORTRAIT" "$BEFORE"
+private_copy "$BEFORE" "$PORTRAIT"
 BEFORE_BYTES=$(stat -c %s "$PORTRAIT")
 LAND_BEFORE="$RUN_DIR/landscapes-$TS"
-mkdir -p "$LAND_BEFORE"; cp -p "$LAND_DIR"/*.md "$LAND_BEFORE/" 2>/dev/null || true
+mkdir -p "$LAND_BEFORE"; private_copy "$LAND_BEFORE/" "$LAND_DIR"/*.md
 STROKE_DIR="$ESSENCE_DIR/strokes"; STROKES_BEFORE="$RUN_DIR/strokes-$TS"   # strokes are never the synthesis's to edit
-mkdir -p "$STROKES_BEFORE"; cp -p "$STROKE_DIR"/*.md "$STROKES_BEFORE/" 2>/dev/null || true
+mkdir -p "$STROKES_BEFORE"; private_copy "$STROKES_BEFORE/" "$STROKE_DIR"/*.md
 BRUSH_DIR="$ESSENCE_DIR/brushes"; BRUSHES_BEFORE="$RUN_DIR/brushes-$TS"   # brushes are never the synthesis's to edit
-mkdir -p "$BRUSHES_BEFORE"; cp -p "$BRUSH_DIR"/*.md "$BRUSHES_BEFORE/" 2>/dev/null || true
+mkdir -p "$BRUSHES_BEFORE"; private_copy "$BRUSHES_BEFORE/" "$BRUSH_DIR"/*.md
 
 # --- history: if the essence folder is a git repository (git init there; keep it local), what changed since the last
 # commit was changed by hand or by the session itself: commit it first, so the synthesis run is a commit of its own. ---
@@ -132,9 +160,53 @@ gitc() {   # gitc MESSAGE: commit the tracked essence files if they changed. Nev
   local p paths=()
   for p in portrait.md portrait.md.sha256 landscapes checks.json .gitignore; do [ -e "$ESSENCE_DIR/$p" ] && paths+=("$p"); done
   [ ${#paths[@]} -gt 0 ] || return 0
-  git -C "$ESSENCE_DIR" add -A -- "${paths[@]}" >/dev/null 2>&1 || return 0
-  git -C "$ESSENCE_DIR" diff --cached --quiet 2>/dev/null && return 0
-  git -C "$ESSENCE_DIR" -c user.name=Essence -c user.email=essence@localhost commit -q -m "$1" >/dev/null 2>&1 || true
+  python3 - "$ESSENCE_DIR" "$1" "${paths[@]}" <<'PY'
+import os, stat, subprocess, sys
+
+root, message, *paths = sys.argv[1:]
+gitdir = os.path.join(root, '.git')
+
+def entries():
+    for folder, dirs, files, parent in os.fwalk(gitdir, follow_symlinks=False):
+        for name in dirs + files:
+            path = os.path.join(folder, name)
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode):
+                mode = 0o700 if stat.S_ISDIR(info.st_mode) else 0o600
+                if stat.S_IMODE(info.st_mode) != mode:
+                    yield path, info, mode, parent, name
+
+def key(path, info):
+    return path, info.st_dev, info.st_ino, info.st_mtime_ns
+
+def git(*args):
+    return subprocess.run(['git', '-C', root, '-c', 'core.sharedRepository=0600', *args],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+try:
+    if os.path.islink(gitdir):
+        sys.exit(0)
+    before = {key(path, info) for path, info, *_ in entries()}
+    if git('add', '-A', '--', *paths) == 0 and git('diff', '--cached', '--quiet') == 1:
+        git('-c', 'user.name=Essence', '-c', 'user.email=essence@localhost', 'commit', '-q', '-m', message)
+    # Git creates loose objects read-only. Normalize only entries this run wrote.
+    for path, info, mode, parent, name in entries():
+        if key(path, info) in before:
+            continue
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        if stat.S_ISDIR(info.st_mode):
+            flags |= os.O_DIRECTORY
+        fd = os.open(name, flags, dir_fd=parent)
+        try:
+            current = os.fstat(fd)
+            if (key(path, current) == key(path, info) and current.st_uid == os.getuid()
+                    and (stat.S_ISDIR(current.st_mode) or current.st_nlink == 1)):
+                os.fchmod(fd, mode)
+        finally:
+            os.close(fd)
+except OSError:
+    pass  # Local Git history remains best effort.
+PY
 }
 gitc "Before synthesis $TS: changes made by hand or in the session"
 
@@ -246,6 +318,7 @@ PROMPT="${PROMPT//@AGENT@/$AGENT}"
 {
   echo "Essence v3: run $TS, transcript $(basename "$TRANSCRIPT") bytes $FROM..$END, $INFO, model $MODEL$([ "$DRY" = 1 ] && echo ', DRY RUN')"
 } > "$LOG"
+private_edit "$LOG"
 trap - EXIT INT TERM HUP
 
 supervise() {
@@ -279,14 +352,16 @@ supervise() {
     done
   fi
   if [ "$verdict" != ok ]; then
-    cp -p "$BEFORE" "$PORTRAIT"
-    cp -p "$LAND_BEFORE"/*.md "$LAND_DIR/" 2>/dev/null || true
+    private_copy "$PORTRAIT" "$BEFORE"
+    private_copy "$LAND_DIR/" "$LAND_BEFORE"/*.md
     echo "Essence: RUN REJECTED ($verdict). The portrait and the landscapes were put back as they were." >> "$LOG"
   else
     cmp -s "$BEFORE" "$PORTRAIT" || changed=true
     if [ "$changed" = true ]; then
-      cp -p "$PORTRAIT" "$SNAP_DIR/$TS-after.md"
+      private_edit "$PORTRAIT"
+      private_copy "$SNAP_DIR/$TS-after.md" "$PORTRAIT"
       ( cd "$ESSENCE_DIR" && sha256sum portrait.md > portrait.md.sha256 )
+      private_edit "$ESSENCE_DIR/portrait.md.sha256"
       echo "Essence: portrait changed; checksum updated; copies $TS-before.md and $TS-after.md" >> "$LOG"
     else
       rm -f "$BEFORE"
@@ -297,20 +372,21 @@ supervise() {
       cmp -s "$f" "$LAND_BEFORE/$(basename "$f")" 2>/dev/null && continue
       if [ "$(stat -c %s "$f")" -gt "$LANDSCAPE_MAX" ] && [ -e "$LAND_BEFORE/$(basename "$f")" ] \
          && [ "$(stat -c %s "$f")" -gt "$(stat -c %s "$LAND_BEFORE/$(basename "$f")")" ]; then
-        cp -p "$LAND_BEFORE/$(basename "$f")" "$f"
+        private_copy "$f" "$LAND_BEFORE/$(basename "$f")"
         echo "Essence: landscape $(basename "$f") would grow past its cap ($LANDSCAPE_MAX bytes): that edit was undone" >> "$LOG"
       else
+        private_edit "$f"
         echo "Essence: landscape changed: $(basename "$f")" >> "$LOG"
       fi
     done
     if [ -d "$STROKE_DIR" ] && ! diff -rq "$STROKES_BEFORE" "$STROKE_DIR" >/dev/null 2>&1; then   # put every stroke back as it was
       for f in "$STROKE_DIR"/*.md; do [ -e "$f" ] && [ ! -e "$STROKES_BEFORE/$(basename "$f")" ] && rm -f -- "$f"; done
-      cp -p "$STROKES_BEFORE"/*.md "$STROKE_DIR/" 2>/dev/null || true
+      private_copy "$STROKE_DIR/" "$STROKES_BEFORE"/*.md
       echo "Essence: the run changed a stroke; strokes are never edited by synthesis: that change was undone" >> "$LOG"
     fi
     if [ -d "$BRUSH_DIR" ] && ! diff -rq "$BRUSHES_BEFORE" "$BRUSH_DIR" >/dev/null 2>&1; then   # put every brush back as it was
       for f in "$BRUSH_DIR"/*.md; do [ -e "$f" ] && [ ! -e "$BRUSHES_BEFORE/$(basename "$f")" ] && rm -f -- "$f"; done
-      cp -p "$BRUSHES_BEFORE"/*.md "$BRUSH_DIR/" 2>/dev/null || true
+      private_copy "$BRUSH_DIR/" "$BRUSHES_BEFORE"/*.md
       echo "Essence: the run changed a brush; brushes are never edited by synthesis: that change was undone" >> "$LOG"
     fi
     gitc "Synthesis $TS: edits from the session transcript"
@@ -322,13 +398,18 @@ try: d = json.load(open(p))
 except Exception: d = {}
 d[t] = end
 d = dict(list(d.items())[-200:])
-fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p)); os.write(fd, json.dumps(d, indent=1).encode()); os.close(fd); os.replace(tmp, p)
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p))
+with os.fdopen(fd, 'w', encoding='utf-8') as f:
+    os.fchmod(f.fileno(), 0o600)
+    json.dump(d, f, indent=1)
+os.replace(tmp, p)
 PY
     fi
   fi
   rm -f "$SLICE"; rm -rf "$LAND_BEFORE" "$STROKES_BEFORE" "$BRUSHES_BEFORE"
   printf '{"finished":"%s","run":"%s","agent_exit":%s,"verdict":"%s","portrait_changed":%s,"dry":%s}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TS" "$rc" "$verdict" "$changed" "$([ "$DRY" = 1 ] && echo true || echo false)" > "$STATUS"
+  private_edit "$STATUS"
   echo "Essence: finished $(date -u +%Y-%m-%dT%H:%M:%SZ) (agent exit $rc, verdict: $verdict)" >> "$LOG"
   rm -f "$LOCK"
 }

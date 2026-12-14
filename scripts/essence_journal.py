@@ -1,5 +1,5 @@
 """Private, redo-free file transactions. Rename of the journal to an event is commit."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import errno
 import json
 import os
@@ -7,8 +7,8 @@ import re
 import stat
 import uuid
 
-from essence_platform import acl_grants, copy_policy, exchange, exclusive_rename
-from essence_store import PENDING as JOURNAL, STATE, StoreError, check_owned, fd_at, new_file, unsafe
+from essence_platform import copy_policy, exchange, exclusive_rename
+from essence_store import PENDING as JOURNAL, STATE, StoreError, fd_at, mkdir_at, new_file, path_at, unsafe
 from essence_proposal import DIGEST, DOCUMENT, image
 from essence_proposal_schema import MAX_PORTRAIT, compact, digest
 
@@ -44,9 +44,8 @@ def parent(root, kind):
         return
     with fd_at(root, folder, os.O_RDONLY | os.O_DIRECTORY) as fd:
         st = os.fstat(fd)
-        check_owned(st)
         if st.st_dev != os.fstat(root).st_dev:
-            unsafe()
+            unsafe(folder, 'on a different filesystem from the store')
         yield fd, name
 
 
@@ -54,45 +53,31 @@ def conflict():
     raise StoreError('conflict', 'Store contents changed. No newer edits will be overwritten.')
 
 
-def check_private(st):
-    if st.st_uid != os.getuid() or st.st_mode & 0o077:
-        unsafe()
-
-
 @contextmanager
 def state(root, create):
-    try:
-        if create:
-            try:
-                os.mkdir(STATE, 0o700, dir_fd=root)
-                os.fsync(root)
-            except FileExistsError:
-                pass
-        handle = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
-    except FileNotFoundError:
-        if create:
-            raise
-        yield None
-        return
-    except NotADirectoryError:
-        unsafe()
-    try:
-        st = os.fstat(handle)
-        check_private(st)
-        if acl_grants(handle) or st.st_dev != os.fstat(root).st_dev:
-            unsafe()
+    if create:
+        try:
+            mkdir_at(root, STATE)
+            os.fsync(root)
+        except FileExistsError:
+            pass
+    with ExitStack() as stack:
+        try:
+            handle = stack.enter_context(fd_at(root, STATE, os.O_RDONLY | os.O_DIRECTORY))
+        except FileNotFoundError:
+            if create:
+                raise
+            handle = None
+        if handle is not None and os.fstat(handle).st_dev != os.fstat(root).st_dev:
+            unsafe(STATE, 'on a different filesystem from the store')
         yield handle
-    finally:
-        os.close(handle)
 
 
 def private_read(db, name, limit, optional=False):
     try:
         with fd_at(db, name, os.O_RDONLY) as fd:
-            st = os.fstat(fd)
-            check_private(st)
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > limit:
-                unsafe()
+            if os.fstat(fd).st_size > limit:
+                unsafe(path_at(db, name), 'file exceeds the size limit')
             with os.fdopen(fd, 'rb', closefd=False) as f:
                 raw = f.read(limit+1)
             if len(raw) > limit:
@@ -311,7 +296,8 @@ def event_names(db):
 def commit(root, db, identity, names, event, files, expected=None):
     for k in files:
         if expected[k] is not None and not expected[k][4] & stat.S_IWUSR:
-            unsafe()
+            folder, leaf, _ = where(k)
+            unsafe(os.path.join(folder, leaf) if folder else leaf, 'owner is not allowed to write')
     number = int(names[-1][6:-5])+1 if names else 1
     name = f'event-{number:016d}.json'
     expected = expected or {}

@@ -4,6 +4,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- Essence keeps new memory files private and fixes loose permissions on files you own instead of turning memory off. It reports each fix and names the path and reason when it cannot safely open the store.
+
 ## [3.9.1] - 2026-12-13
 
 ### Fixed

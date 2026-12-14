@@ -1,5 +1,6 @@
 {
-  "protocol": { "major": 1, "minor": 0 },
+  "protocol": { "major": 1, "minor": 1 },
+  "repairWarnings": "Since 1.1, responses that repair store permissions include an optional top-level warnings array with one fixed: line per repaired path. The operation result or error keeps its usual shape.",
   "entry": "scripts/essence-protocol.py",
   "transport": "python3 -I <absolute entry>; UTF-8 stdin one JSON object, EOF; UTF-8 stdout one JSON object, EOF; 1 MiB each way; typed application failures exit 0; transport failures exit nonzero",
   "fixtures": [
@@ -11,7 +12,7 @@
         "ok": true,
         "result": {
           "packageVersion": "3.8.0",
-          "protocol": { "major": 1, "minor": 0 },
+          "protocol": { "major": 1, "minor": 1 },
           "storeFormats": { "read": [0, 1], "write": [1] },
           "capabilities": { "store": 1, "sketch": 1, "check": 1 }
         }
