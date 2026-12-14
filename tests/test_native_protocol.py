@@ -108,6 +108,14 @@ class NativeStore(unittest.TestCase):
         self.assertIn('Good night', fired['reason'])
         self.assertEqual({'fired': None}, self.call('check.evaluate', enabledIds=[], **args)['result'])
 
+    def test_release_check_accepts_current_engine(self):
+        # The npm publish run gates on this script; it must keep up with capability bumps.
+        version = json.loads((REPO / 'package.json').read_text())['version']
+        p = subprocess.run([sys.executable, '-I', '-S', str(REPO / 'scripts/check-native-release.py'), str(REPO), version],
+                           cwd=self.home, env={'HOME': str(self.home), 'PATH': os.defpath},
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual((0, ''), (p.returncode, p.stderr))
+
     def test_handshake_never_discovers_store_or_cwd_module(self):
         poison = self.home / 'essence_store.py'
         poison.write_text('raise RuntimeError("workspace was imported")')

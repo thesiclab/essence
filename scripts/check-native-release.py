@@ -34,7 +34,7 @@ def check(package, version):
         require(info['packageVersion'] == version and info['protocol']['major'] == 1,
                 'packed engine and manifest versions disagree')
         for name in ('store', 'browse', 'context', 'sketch', 'synthesis', 'proposal', 'history', 'check'):
-            require(info['capabilities'].get(name) == 1, f'packed engine does not support {name} v1')
+            require(info['capabilities'].get(name, 0) >= 1, f'packed engine does not support {name} v1')
         call('store.create', scope='work')
         landscape = call('browse.create', kind='landscape', slug='orchard', title='Orchard', triggers=['pear'])
         items = call('context.select', event='input', query='pear')['items']
