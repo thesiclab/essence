@@ -14,8 +14,8 @@ _spec.loader.exec_module(_scan)
 
 MAX_OUTPUT = 32768
 MAX_PORTRAIT = 256000
-SECTIONS = {'communication': 2, 'active-context': 4, 'lessons': 5,
-            'episodes': 7, 'voice': 8, 'context-history': 10}
+SECTIONS = {'communication': 2, 'trust': 3, 'active-context': 4, 'lessons': 5, 'edges': 6,
+            'episodes': 7, 'voice': 8, 'decisions': 9, 'context-history': 10, 'landscapes': 11}
 DEFAULT = ('communication', 'lessons')
 TITLES = ('IDENTITY', 'COMMUNICATION', 'TRUST & AUTONOMY', 'ACTIVE CONTEXT', 'LESSONS', 'EDGES',
           'EPISODES', 'VOICE', 'DECISIONS', 'CONTEXT HISTORY', 'LANDSCAPES')
@@ -197,8 +197,7 @@ class Snapshot:
         return target_hash(self.request_hash, section)
 
     def bounds(self, section):
-        n = SECTIONS[section]
-        return self.heads[n-1].end(), self.heads[n].start()
+        return bounds(self.text, self.heads, section)
 
     def payload(self, messages):
         excerpts = []
@@ -234,6 +233,28 @@ class Snapshot:
         return result
 
 
+def bounds(text, heads, section):
+    """Character span of a section's body: after its heading line, up to the next heading or the end."""
+    n = SECTIONS[section]
+    return heads[n-1].end(), heads[n].start() if n < len(heads) else len(text)
+
+
+def load_json(raw):
+    """Strict JSON: no duplicate keys, no NaN or Infinity."""
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs))
+        return obj
+
+    def nonfinite(_):
+        raise Invalid()
+
+    try:
+        return json.loads(raw, object_pairs_hook=unique, parse_constant=nonfinite)
+    except (ValueError, RecursionError):
+        raise Invalid() from None
+
+
 def prose(value, limit):
     require(isinstance(value, str) and value == value.strip() and value
             and len(encoded(value)) <= limit)
@@ -246,19 +267,7 @@ def prose(value, limit):
 
 def parse_output(raw, snapshot):
     require(isinstance(raw, str) and 1 <= len(encoded(raw)) <= MAX_OUTPUT)
-
-    def unique(pairs):
-        obj = dict(pairs)
-        require(len(obj) == len(pairs))
-        return obj
-
-    def nonfinite(_):
-        raise Invalid()
-
-    try:
-        obj = json.loads(raw, object_pairs_hook=unique, parse_constant=nonfinite)
-    except (ValueError, RecursionError):
-        raise Invalid() from None
+    obj = load_json(raw)
     fields(obj, ('schemaVersion', 'requestHash', 'edits'))
     require(obj['requestHash'] == snapshot.request_hash)
     require(type(obj['schemaVersion']) is int and obj['schemaVersion'] == 1)

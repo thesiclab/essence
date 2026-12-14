@@ -61,6 +61,7 @@ class NativeStore(unittest.TestCase):
         shutil.copytree(REPO / 'templates', pkg / 'templates')
         (pkg / 'hooks').mkdir()
         shutil.copy(REPO / 'hooks/essence-scan.py', pkg / 'hooks')
+        shutil.copy(REPO / 'hooks/essence-brush-rules.py', pkg / 'hooks')
         (pkg / 'package.json').write_text('{"version":"3.8.0"}')
         self.legacy()
         fresh = self.home / 'fresh'

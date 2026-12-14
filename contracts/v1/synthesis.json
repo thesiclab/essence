@@ -240,5 +240,158 @@
         }
       }
     }
-  ]
+  ],
+  "grammar2": {
+    "notes": "Send schemaVersion: 2 to proposal.prepare, proposal.validate and proposal.record (capability synthesis >= 2). Targets are required: portrait sections by sectionId (communication, trust, active-context, lessons, edges, episodes, voice, decisions, context-history, landscapes; never identity), up to 6 landscapes as landscape:<slug>, and landscape:new to allow one new landscape. The prompt carries each target's whole text; when system + prompt exceed systemAndPromptBytes, prepare fails with invalid_request and the host drops targets and asks again. A missing or repeated replace.old skips that edit (reported in skipped). Any guard refuses the whole run with error code refused and a fixed reason: portrait-headings, section-1-changed, portrait-size, portrait-shrank, landscape-size, landscape-exists, landscape-shape, landscape-link, or scan: added text looks planted (<kinds>). Suggestions that pass the scan go to synthesis-inbox.md after approval, or at record when nothing is left to approve.",
+    "limits": {
+      "systemAndPromptBytes": 196608,
+      "outputBytes": 65536,
+      "landscapeTargets": 6,
+      "edits": 64,
+      "suggestions": 10,
+      "suggestionBytes": 600,
+      "portraitGrowthBytes": 8192,
+      "landscapeBytes": 256000
+    },
+    "modelOutput": {
+      "schemaVersion": 2,
+      "requestHash": "$REQUEST",
+      "edits": [
+        {
+          "documentId": "portrait",
+          "sectionId": "communication",
+          "baseHash": "$BASE_COMMUNICATION",
+          "replace": {
+            "old": "short answers in plain words",
+            "new": "short answers with one example"
+          },
+          "reason": "The person asked for an example."
+        },
+        {
+          "documentId": "landscape:baking",
+          "baseHash": "$BASE_BAKING",
+          "append": "- The oven timer is in `drawer 2` (record).",
+          "reason": "The person said where the timer is."
+        },
+        {
+          "documentId": "landscape:new",
+          "baseHash": "$BASE_NEW",
+          "create": {
+            "slug": "pastry",
+            "text": "# Pastry\n\nLast updated: 2027-01-22\nTriggers: pastry, dough\n\n## Now\n\n- Dough rests one hour.\n"
+          },
+          "reason": "A new area of work."
+        },
+        {
+          "documentId": "portrait",
+          "sectionId": "landscapes",
+          "baseHash": "$BASE_LANDSCAPES",
+          "append": "- Pastry: `landscapes/pastry.md`. Triggers: pastry, dough.",
+          "reason": "Index the new landscape."
+        }
+      ],
+      "suggestions": [
+        {
+          "kind": "sketchbook",
+          "text": "The class baked rye today."
+        }
+      ]
+    },
+    "recordResult": {
+      "proposalId": "$PROPOSAL",
+      "status": "pending",
+      "skipped": [
+        {
+          "index": 0,
+          "reason": "old text not found"
+        }
+      ],
+      "warnings": [
+        {
+          "documentId": "landscape:baking",
+          "rule": "last-updated",
+          "line": 3,
+          "message": "Last updated 2027-01-01 is older than line 9 (2027-01-20)."
+        }
+      ],
+      "suggestionsDropped": 0
+    },
+    "reviewDeltaExample": {
+      "documentId": "landscape:baking",
+      "before": "runs hot by ten degrees",
+      "after": "runs hot by five degrees",
+      "reason": "The person corrected it."
+    },
+    "prepareRequest": {
+      "v": 1,
+      "id": "prepare2",
+      "op": "proposal.prepare",
+      "args": {
+        "path": "$STORE",
+        "schemaVersion": 2,
+        "source": {
+          "profileId": "demo",
+          "sessionId": "one",
+          "branchId": "main",
+          "firstId": "b",
+          "lastId": "b",
+          "start": 1,
+          "end": 1
+        },
+        "model": {
+          "provider": "fixture",
+          "id": "example"
+        },
+        "messages": [
+          {
+            "role": "user",
+            "text": "The timer is in drawer 2."
+          }
+        ],
+        "targets": [
+          {
+            "documentId": "portrait",
+            "sectionId": "communication"
+          },
+          {
+            "documentId": "portrait",
+            "sectionId": "landscapes"
+          },
+          {
+            "documentId": "landscape:baking"
+          },
+          {
+            "documentId": "landscape:new"
+          }
+        ]
+      }
+    },
+    "landscapeCheck": {
+      "request": {
+        "v": 1,
+        "id": "check",
+        "op": "landscape.check",
+        "args": {
+          "path": "$STORE",
+          "documentId": "landscape:baking"
+        }
+      },
+      "result": {
+        "problems": [
+          {
+            "documentId": "landscape:baking",
+            "rule": "triggers",
+            "message": "No Triggers: line. Add one near the top with the words that should bring this landscape into a session."
+          }
+        ]
+      },
+      "rules": [
+        "triggers",
+        "last-updated",
+        "one-state",
+        "line-length",
+        "brush-rules"
+      ]
+    }
+  }
 }

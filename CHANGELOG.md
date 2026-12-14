@@ -4,6 +4,12 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Learning grammar 2 (`synthesis: 2`, requests with `schemaVersion: 2`): the native companion keeps landscapes current like the hooks synthesis. Targets are whole portrait sections 2 to 11, up to six landscapes and one new landscape. Edits append a line, replace an exact text that occurs once, or create a landscape with the house shape and its section 11 line. Section 1, the headings, strokes and brushes never change. Added lines are scanned, including web addresses whose host is in no store document. A failed guard refuses the run with a fixed reason; a missing or repeated old text skips only that edit. Undo restores every touched file and removes a created landscape. Grammar 1 requests work unchanged (#38).
+- The model's notes for other places go to `synthesis-inbox.md` in the store after approval (#38).
+- `landscape.check` (`landscapeCheck: 1`): Triggers, Last updated, one line per thread label, line length and brush rules, read-only. A grammar 2 record reports them for the landscapes it changed (#38).
+
 ### Fixed
 
 - The native store reads a portrait whose inline code holds angle brackets (`` `<PR#>` ``). Only real HTML tags count as raw HTML (#37).

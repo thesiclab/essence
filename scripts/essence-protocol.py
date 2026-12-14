@@ -16,9 +16,11 @@ import essence_changes as changes
 import essence_checks as checks
 import essence_sketch as sketch
 import essence_content as content
+import essence_landscapes as landscapes
 
 LIMIT = 1024 * 1024
-CAPABILITIES = {'store': 1, 'sketch': 1, 'check': 1, **proposal.CAPABILITIES, **changes.CAPABILITIES, **content.CAPABILITIES}
+CAPABILITIES = {'store': 1, 'sketch': 1, 'check': 1, **proposal.CAPABILITIES, **changes.CAPABILITIES, **content.CAPABILITIES,
+                **landscapes.CAPABILITIES}
 
 
 def describe(args):
@@ -48,6 +50,7 @@ OPERATIONS = {
     **proposal.OPERATIONS,
     **changes.OPERATIONS,
     **content.OPERATIONS,
+    **landscapes.OPERATIONS,
     'sketch.append': sketch.append,
     'check.list': checks.list_rules,
     'check.set': checks.set_rule,
