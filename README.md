@@ -16,6 +16,8 @@ Using oh-my-pi instead of Claude Code? See [the OMP setup](docs/omp.md).
 
 **Trailcam:** compatible builds use the separate `@thesiclab/essence` 3.9.1 companion. Open `/essence` to choose a store or leave memory off. The local interface does not require Claude Code. Learning uses only the provider and model you explicitly choose in Trailcam. The companion owns the Markdown store, snapshots, reviewed edits and undo; it neither calls a provider nor runs commands found in memory. For the protocol and store formats, see [the v1 fixtures](contracts/v1/). The old 3.7.0 bundled installer supports the older hook adapter, not this interface.
 
+Each stable [release](https://github.com/thesiclab/essence/releases) has the exact tarball npm serves attached, `essence-X.Y.Z.tgz`, with a `SHA256SUMS` file.
+
 ### Native store protocol
 
 A host can inspect or create an Essence store without installing hooks or running Claude. Invoke trusted `python3 -I -S` with the absolute path to the companion's `scripts/essence-protocol.py`. Resolve the script from the installed package, not the working directory. Send one UTF-8 JSON request, close stdin, and read one JSON reply. Each direction allows 1 MiB. An application error is a JSON reply with exit status zero. See the [wire examples](contracts/v1/onboarding.json).
