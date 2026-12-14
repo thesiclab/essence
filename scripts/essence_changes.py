@@ -1,12 +1,18 @@
 """Proposal review, range accounting and audited undo under the canonical store lock."""
 from contextlib import contextmanager, nullcontext
+import datetime
 import json
+import os
+import stat
 import uuid
 
 import essence_journal as journal
+import essence_learning as learning
 import essence_proposal as proposal
 import essence_proposal_schema as schema
-from essence_store import StoreError, open_store, require_native, unsafe
+from essence_store import StoreError, fd_at, open_store, require_native, unsafe
+
+INBOX = 'synthesis-inbox.md'
 
 
 def conflict(message):
@@ -43,13 +49,21 @@ class History:
                     continue  # manual portrait edits are not learned proposals
                 pid, kind = event['proposalId'], event['kind']
                 if kind == 'record':
-                    selected = schema.selected(dict(source=event['source'], model=event['model'],
-                        targets=[dict(documentId='portrait', sectionId=k) for k in event['targets']]))
                     schema.require(pid not in self.proposals and not event['files']
                                    and journal.HASH.fullmatch(event['snapshotId'])
                                    and journal.HASH.fullmatch(event['outputHash'])
                                    and event['requestHash'] == event['snapshotId'][:32])
-                    schema.checked_edits(event['edits'], selected, event['requestHash'])
+                    if event.get('schemaVersion', 1) == learning.VERSION:
+                        selected = learning.selected(dict(source=event['source'], model=event['model'],
+                                                          targets=learning.wire_targets(event['targets'])))
+                        schema.require(selected == event['targets'])
+                        learning.checked_edits(event['edits'], selected, event['requestHash'])
+                        learning.checked_suggestions(event['suggestions'])
+                    else:
+                        schema.require('schemaVersion' not in event)
+                        selected = schema.selected(dict(source=event['source'], model=event['model'],
+                            targets=[dict(documentId='portrait', sectionId=k) for k in event['targets']]))
+                        schema.checked_edits(event['edits'], selected, event['requestHash'])
                     event['status'] = 'pending'
                     self.proposals[pid] = event
                     self.latest[interval(event['source'])] = event
@@ -116,16 +130,48 @@ def result(r):
 
 
 def changes(r, reverse=False):
+    if r.get('schemaVersion', 1) == learning.VERSION:
+        return learning.review(r['edits'], reverse)
     # Append-only grammar: the exact user-visible delta is a new bullet, not the whole section.
     return [{'documentId': e['documentId'], 'sectionId': e['sectionId'], 'reason': e['reason'],
              'before': '- '+e['append'] if reverse else '', 'after': '' if reverse else '- '+e['append']}
             for e in r['edits']]
 
 
+def write_inbox(root, suggestions, known):
+    """Append the model's suggestions that pass the scan to the store's inbox; never applied anywhere else."""
+    lines, dropped = learning.inbox_lines(suggestions, datetime.date.today().isoformat(), known)
+    if lines:
+        with fd_at(root, INBOX, os.O_RDWR | os.O_APPEND | os.O_CREAT) as fd:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid() or st.st_mode & 0o022:
+                unsafe()
+            data = ''.join(lines).encode()
+            if st.st_size and os.pread(fd, 1, st.st_size - 1) != b'\n':
+                data = b'\n' + data
+            os.write(fd, data)
+            os.fsync(fd)
+    return dropped
+
+
+def proposal_args(r):
+    """Arguments that validate a recorded proposal again against the live store."""
+    v2 = r.get('schemaVersion', 1) == learning.VERSION
+    output = {'schemaVersion': r.get('schemaVersion', 1), 'requestHash': r['requestHash'], 'edits': r['edits']}
+    args = dict(source=r['source'], model=r['model'], snapshotId=r['snapshotId'],
+                output=json.dumps(output, ensure_ascii=False),
+                targets=learning.wire_targets(r['targets']) if v2 else
+                [{'documentId': 'portrait', 'sectionId': t} for t in r['targets']])
+    if v2:
+        args['schemaVersion'] = learning.VERSION
+    return args
+
+
 def record(args):
     with proposal.errors():
-        schema.fields(args, (*proposal.COMMON, 'snapshotId', 'output'), ('targets', 'retryRejected'))
-        targets = schema.selected(args)
+        schema.fields(args, (*proposal.COMMON, 'snapshotId', 'output'), (*proposal.OPTIONAL, 'retryRejected'))
+        targets = proposal.selected(args)
+        v2 = proposal.version(args) == learning.VERSION
         schema.require(type(args.get('retryRejected', False)) is bool)
         raw = args['output']
         schema.require(isinstance(raw, str))
@@ -139,16 +185,28 @@ def record(args):
             conflict('The source overlaps a recorded range.')
         if existing and not (status == 'rejected' and args.get('retryRejected')):
             if (existing['snapshotId'] != args['snapshotId'] or existing['model'] != args['model']
-                    or existing['targets'] != list(targets) or existing['outputHash'] != output_hash):
+                    or existing['targets'] != list(targets) or existing['outputHash'] != output_hash
+                    or existing.get('schemaVersion', 1) != proposal.version(args)):
                 conflict('A different submission already exists for this source range.')
             return result(existing)
-        snapshot, edits, _ = proposal.validated(root, args)
+        reply = {}
+        if v2:
+            snapshot, outcome, suggestions, known = proposal.validated_v2(root, args)
+            edits = outcome.applied
+            reply = dict(skipped=outcome.skipped, warnings=outcome.warnings)
+            extra = dict(schemaVersion=learning.VERSION, suggestions=suggestions, **reply)
+        else:
+            snapshot, edits, _ = proposal.validated(root, args)
+            extra = {}
         event = dict(kind='record', proposalId=opaque(), model=args['model'], source=args['source'],
                      snapshotId=snapshot.id, requestHash=snapshot.request_hash, outputHash=output_hash,
-                     targets=list(targets), edits=edits)
+                     targets=list(targets), edits=edits, **extra)
         with (nullcontext(db) if db is not None else journal.state(root, True)) as dest:
             journal.commit(root, dest, identity, history.names, event, {})
-        return {'proposalId': event['proposalId'], 'status': 'pending'}
+        if v2:
+            # Nothing to approve: the suggestions reach the inbox now. Otherwise on approval.
+            reply['suggestionsDropped'] = 0 if edits else write_inbox(root, suggestions, known)
+        return {'proposalId': event['proposalId'], 'status': 'pending', **reply}
 
 
 def status(args):
@@ -176,7 +234,7 @@ def review(args):
     with transaction(args) as (_, db, identity, _):
         h = History(db, identity)
         r = h.lookup(h.proposals, args['proposalId'])
-        return dict(summary(r), changes=changes(r))
+        return dict(summary(r), changes=changes(r), **({'warnings': r['warnings']} if 'warnings' in r else {}))
 
 
 def decide(args, kind):
@@ -190,18 +248,34 @@ def decide(args, kind):
             conflict('This proposal already has a different decision.')
         files = {}
         expected = {}
-        if kind == 'approve':
-            validate_args = dict(source=r['source'], model=r['model'], snapshotId=r['snapshotId'],
-                                 output=json.dumps({'schemaVersion': 1, 'requestHash': r['requestHash'],
-                                                    'edits': r['edits']}, ensure_ascii=False),
-                                 targets=[{'documentId': 'portrait', 'sectionId': t} for t in r['targets']])
-            snapshot, edits, after = proposal.validated(root, validate_args)
+        known = None
+        if kind == 'approve' and r.get('schemaVersion', 1) == learning.VERSION:
+            snapshot, outcome, _, known = proposal.validated_v2(root, proposal_args(r))
+            for document, (before, after) in outcome.changes.items():
+                if document == 'portrait':
+                    data = after.encode()
+                    files['portrait'] = (snapshot.text.encode(), data)
+                    files['digest'] = (snapshot.stamp, (schema.digest(data) + '  portrait.md\n').encode())
+                    expected.update(portrait=snapshot.identities['portrait'], digest=snapshot.identities['digest'])
+                else:
+                    files[document] = (None if before is None else before.encode(), after.encode())
+                    expected[document] = snapshot.identities.get(document)
+            if outcome.created:
+                try:
+                    os.mkdir(journal.LANDSCAPES, 0o700, dir_fd=root)
+                    os.fsync(root)
+                except FileExistsError:
+                    pass
+        elif kind == 'approve':
+            snapshot, edits, after = proposal.validated(root, proposal_args(r))
             expected = snapshot.identities
             if edits:
                 stamp = (schema.digest(after)+'  portrait.md\n').encode()
                 files = {'portrait': (snapshot.text.encode(), after), 'digest': (snapshot.stamp, stamp)}
         event = dict(kind=kind, transactionId=opaque(), proposalId=r['proposalId'])
         journal.commit(root, db, identity, h.names, event, files, expected)
+        if known is not None and r['edits']:
+            write_inbox(root, r['suggestions'], known)
         return {'proposalId': r['proposalId'], 'status': terminal}
 
 

@@ -8,14 +8,46 @@ import stat
 import uuid
 
 from essence_platform import acl_grants, copy_policy, exchange, exclusive_rename
-from essence_store import PENDING as JOURNAL, STATE, StoreError, fd_at, new_file, unsafe
+from essence_store import PENDING as JOURNAL, STATE, StoreError, check_owned, fd_at, new_file, unsafe
 from essence_proposal import DIGEST, DOCUMENT, image
 from essence_proposal_schema import MAX_PORTRAIT, compact, digest
 
 EVENT = re.compile(r'event-[0-9]{16}\.json\Z')
 HASH = re.compile(r'[0-9a-f]{64}\Z')
 FILES = {'portrait': (DOCUMENT, MAX_PORTRAIT), 'digest': (DIGEST, 256)}
-MAX_EVENT = 32768
+# Learning may also change landscapes: one file kind per landscape, in the landscapes folder.
+LANDSCAPE = re.compile(r'landscape:([a-zA-Z0-9][a-zA-Z0-9_-]{0,119})\Z')
+LANDSCAPES, MAX_LANDSCAPE = 'landscapes', 256_000
+MAX_EVENT = 131072
+
+
+def where(kind):
+    """(folder or None for the store root, file name, size limit) of a journaled file kind."""
+    if kind in FILES:
+        return None, *FILES[kind]
+    match = LANDSCAPE.fullmatch(kind) if isinstance(kind, str) else None
+    if not match:
+        unsafe()
+    return LANDSCAPES, match[1] + '.md', MAX_LANDSCAPE
+
+
+def may_be_absent(kind):
+    """Kinds whose file may be absent before or after a transaction."""
+    return kind == 'digest' or kind not in FILES
+
+
+@contextmanager
+def parent(root, kind):
+    folder, name, _ = where(kind)
+    if folder is None:
+        yield root, name
+        return
+    with fd_at(root, folder, os.O_RDONLY | os.O_DIRECTORY) as fd:
+        st = os.fstat(fd)
+        check_owned(st)
+        if st.st_dev != os.fstat(root).st_dev:
+            unsafe()
+        yield fd, name
 
 
 def conflict():
@@ -96,23 +128,28 @@ def blob(db, raw):
 
 
 def load_blob(db, key, kind):
-    if key is None and kind == 'digest':
+    if key is None and may_be_absent(kind):
         return None
     if not isinstance(key, str) or not HASH.fullmatch(key):
         unsafe()
-    raw = private_read(db, 'blob-' + key, FILES[kind][1])
+    raw = private_read(db, 'blob-' + key, where(kind)[2])
     if digest(raw) != key:
         unsafe()
     return raw
 
 
-def identity_at(parent, name, kind):
-    return image(parent, name, FILES[kind][1])[1]
+def identity_at(folder, name, kind):
+    return image(folder, name, where(kind)[2])[1]
+
+
+def live_identity(root, kind):
+    with parent(root, kind) as (folder, name):
+        return identity_at(folder, name, kind)
 
 
 def check_roots(root, expected):
     for kind, version in expected.items():
-        if identity_at(root, FILES[kind][0], kind) != version:
+        if live_identity(root, kind) != version:
             conflict()
 
 
@@ -129,7 +166,9 @@ def read_event(db, name, identity, optional=False):
         if (type(event['version']) is not int or event['version'] != 1 or event['store'] != identity or
                 not EVENT.fullmatch(event['file']) or (name != JOURNAL and event['file'] != name) or
                 event['kind'] not in ('record', 'approve', 'reject', 'undo', 'edit') or
-                not isinstance(event['files'], dict) or event['files'].keys() not in (set(), FILES.keys())):
+                not isinstance(event['files'], dict) or
+                any(k not in FILES and not LANDSCAPE.fullmatch(k) for k in event['files']) or
+                ('portrait' in event['files']) != ('digest' in event['files'])):
             unsafe()
         if ((event['kind'] != 'edit' and not re.fullmatch('[0-9a-f]{32}', event['proposalId'])) or
                 (event['kind'] == 'edit' and ('proposalId' in event or event['files'].keys() != FILES.keys())) or
@@ -141,7 +180,7 @@ def read_event(db, name, identity, optional=False):
                 unsafe()
             for ref, key in zip(images, event['files'][kind]):
                 if ref is None:
-                    if kind != 'digest' or key is not None:
+                    if not may_be_absent(kind) or key is not None:
                         unsafe()
                 elif (not isinstance(ref, list) or len(ref) != 9 or not all(type(v) is int for v in ref[:7])
                       or ref[7] != key or not HASH.fullmatch(key) or not HASH.fullmatch(ref[8])):
@@ -159,13 +198,13 @@ def slot(event, kind):
 
 
 def stage(root, db, event, kind, expected, raw):
-    name = FILES[kind][0]
     if raw is None:
         return None
     held = slot(event, kind)
     new_file(db, held, raw)
     if expected is not None:
-        with fd_at(root, name, os.O_RDONLY) as src, fd_at(db, held, os.O_RDONLY) as dst:
+        with parent(root, kind) as (folder, name), fd_at(folder, name, os.O_RDONLY) as src, \
+                fd_at(db, held, os.O_RDONLY) as dst:
             copy_policy(src, dst)
             os.fsync(dst)
     os.fsync(db)
@@ -173,8 +212,12 @@ def stage(root, db, event, kind, expected, raw):
 
 
 def swap(root, db, kind, held, live, parked):
+    with parent(root, kind) as (folder, name):
+        swap_in(folder, name, db, kind, held, live, parked)
+
+
+def swap_in(root, name, db, kind, held, live, parked):
     """Never unlink or overwrite an inode. Exchange, or move exclusively to an empty slot."""
-    name = FILES[kind][0]
     if identity_at(root, name, kind) != live or identity_at(db, held, kind) != parked:
         conflict()
     try:
@@ -202,7 +245,7 @@ def move(root, db, event, rollback):
         if not rollback:
             swap(root, db, kind, held, before, after)
             continue
-        live = identity_at(root, FILES[kind][0], kind)
+        live = live_identity(root, kind)
         parked = identity_at(db, held, kind)
         if parked == after:
             # Not exchanged, or already restored. An unrelated live edit stays put.
