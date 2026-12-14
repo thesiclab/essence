@@ -25,4 +25,6 @@ After the packaging and publishing PRs are merged and their checks pass, create 
 
 Run the workflow while the release tag is the current tip of protected `main`. The attested workflow commit must be the commit being packed; the workflow refuses an older tag rather than publishing misleading provenance.
 
+After the publish, the run calls [**Attach the npm tarball to an Essence release**](../.github/workflows/essence-release-assets.yml). It downloads `@thesiclab/essence@X.Y.Z` from npm, checks it against npm's `dist.integrity`, and attaches it to the GitHub release as `essence-X.Y.Z.tgz` with `SHA256SUMS`. To attach them to an older release, run it by hand: `gh workflow run essence-release-assets.yml -R thesiclab/essence -f tag=vX.Y.Z`.
+
 For 3.7.0, verify `npm view @thesiclab/essence@3.7.0 version dist.integrity dist.attestations` and the provenance link on the [package page](https://www.npmjs.com/package/@thesiclab/essence). Repeat Trailcam's [reported clean install](https://github.com/thesiclab/trailcam/issues/83) in a disposable home with an empty package cache. Confirm the package exists beside Trailcam and the installer reports no 404. A successful CI run alone is not registry evidence.

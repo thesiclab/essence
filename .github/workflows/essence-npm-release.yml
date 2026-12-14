@@ -74,3 +74,11 @@ jobs:
         run: |
           printf '%s  essence.tgz\n' "$EXPECTED" | sha256sum --check --strict
           npm publish ./essence.tgz --ignore-scripts --registry=https://registry.npmjs.org --access public --provenance
+
+  assets:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/essence-release-assets.yml
+    with:
+      tag: ${{ inputs.tag }}
