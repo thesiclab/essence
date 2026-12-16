@@ -138,6 +138,62 @@ class Learning(unittest.TestCase):
         self.ok('history.undo', transactionId=tx)
         self.assertEqual((self.doc.read_bytes(), self.baking.read_bytes()), (before_portrait, before))
 
+    def test_explicit_heading_append_waits_for_review_and_undo_restores_document(self):
+        before = BAKING + '### Timer\n\n- Use a timer.\n\n## Later\n\n- Check the seal.\n'
+        self.baking.write_text(before)
+        addition = '- The timer lives in the top drawer.'
+        reply = self.submit(lambda h: [dict(documentId='landscape:baking', baseHash=h['landscape:baking', None],
+                                           heading='## Now', reason='New fact.', append=addition)])
+        self.assertTrue(reply['ok'], reply)
+        proposal_id = reply['result']['proposalId']
+        delta = self.ok('proposal.review', proposalId=proposal_id)['changes'][0]
+        self.assertEqual((delta['documentId'], delta['sectionId'], delta['after']),
+                         ('landscape:baking', '## Now', addition))
+        self.assertEqual(self.baking.read_text(), before)
+        self.ok('proposal.approve', proposalId=proposal_id)
+        self.assertEqual(self.baking.read_text(), before.replace('- Use a timer.\n', '- Use a timer.\n' + addition + '\n'))
+        tx = self.ok('history.list', profileId='demo')['items'][0]['transactionId']
+        preview = self.ok('history.previewUndo', transactionId=tx)['changes'][0]
+        self.assertEqual((preview['sectionId'], preview['before'], preview['after']), ('## Now', addition, ''))
+        self.ok('history.undo', transactionId=tx)
+        self.assertEqual(self.baking.read_text(), before)
+
+    def test_explicit_heading_refuses_missing_duplicate_unsafe_and_changed_base(self):
+        def append(text):
+            return lambda h: [dict(documentId='landscape:baking', baseHash=h['landscape:baking', None],
+                                   heading='## Now', reason='New fact.', append=text)]
+        for body in (BAKING.replace('## Now', '## Nowhere'), BAKING + '\n## Now\n'):
+            self.baking.write_text(body)
+            self.refused(self.submit(append('- The timer is green.')), 'landscape-heading-missing-or-ambiguous')
+            self.assertEqual(self.baking.read_text(), body)
+        self.baking.write_text(BAKING + '\n```\n## Now\n```\n')
+        self.refused(self.submit(append('- Use https://unknown.example.net/path.')), 'scan')
+        reply = self.submit(append('- The timer is green.'))
+        self.assertTrue(reply['ok'], reply)
+        external = BAKING + '- The timer is red.\n'
+        self.baking.write_text(external)
+        approval = self.call('proposal.approve', proposalId=reply['result']['proposalId'])
+        self.assertEqual(approval['error']['code'], 'conflict')
+        self.assertEqual(self.baking.read_text(), external)
+
+    def test_explicit_append_prepares_against_large_landscape_without_copying_it_into_prompt(self):
+        before = BAKING + '- An older note.\n' * 12000
+        self.baking.write_text(before)
+        base = dict(source=dict(profileId='demo', sessionId='one', branchId='main', start=0, end=0,
+                                firstId='a', lastId='a'), model=dict(provider='fixture', id='example'),
+                    targets=[dict(documentId='landscape:baking')], schemaVersion=2)
+        prepared = self.ok('proposal.prepare', messages=[dict(role='assistant', text='Added at the end.')],
+                           includeTargetText=False, **base)
+        prompt = json.loads(prepared['prompt'])
+        target, = prompt['targets']
+        self.assertNotIn('text', target)
+        output = dict(schemaVersion=2, requestHash=prompt['requestHash'], edits=[
+            dict(documentId='landscape:baking', baseHash=target['baseHash'], reason='New fact.',
+                 append='- Added at the end.')])
+        proposal = self.ok('proposal.record', snapshotId=prepared['snapshotId'], output=json.dumps(output), **base)
+        self.ok('proposal.approve', proposalId=proposal['proposalId'])
+        self.assertEqual(self.baking.read_text(), before + '- Added at the end.\n')
+
     def test_missing_or_repeated_old_text_skips_only_that_edit(self):
         result = self.apply(lambda h: [
             self.replace(h, 'landscape:baking', 'this text is not there', 'x'),
