@@ -2,8 +2,6 @@
 
 `essence-hooks.ts` is one extension for `@oh-my-pi/pi-coding-agent`. It runs the same command hooks as Claude Code. See [installation and configuration](../../docs/omp.md) and [an example settings file](hooks.example.json). The target API is OMP 19.2.1.
 
-Only `essence-hooks.ts` is MIT licensed. Include [LICENSE-MIT](LICENSE-MIT) with redistributed copies. The hooks it calls, this documentation, tests and examples remain under the [repository license](../../LICENSE).
-
 ## Claude Code parity
 
 | Feature | Status | OMP mapping and limits |

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Essence contributors. See LICENSE-MIT.
+// Copyright (c) 2026 Essence contributors. See LICENSE.
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import type { SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";

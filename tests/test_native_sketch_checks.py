@@ -74,15 +74,14 @@ class SketchChecks(unittest.TestCase):
         self.note(2026, 3, 1, 'New season.')
         self.assertIn('Pick a planting date.', (self.book / 'current.md').read_text())
 
-    def test_existing_month_requires_owner_only_permissions(self):
+    def test_append_repairs_a_group_readable_month(self):
         self.note(2026, 1, 10, 'Original.')
         month = self.book / '2026-01.md'
-        month.chmod(0o644)
-        before = month.read_bytes()
-        with self.assertRaises(store.StoreError) as err:
-            self.note(2026, 1, 11, 'A private follow-up.')
-        self.assertEqual('unsafe_store', err.exception.code)
-        self.assertEqual(before, month.read_bytes())
+        month.chmod(0o640)
+        before = month.read_text()
+        self.assertEqual({'id': 'month:2026-01'}, self.note(2026, 1, 11, 'A private follow-up.'))
+        self.assertEqual(month.read_text(), before + '- 2026-01-11 15:30 UTC A private follow-up.\n')
+        self.assertEqual(month.stat().st_mode & 0o777, 0o600)
 
     def test_busy_legacy_lock_does_not_create_next_month(self):
         self.note(2026, 1, 31, 'January.')

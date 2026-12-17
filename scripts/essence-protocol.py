@@ -16,9 +16,11 @@ import essence_changes as changes
 import essence_checks as checks
 import essence_sketch as sketch
 import essence_content as content
+import essence_landscapes as landscapes
 
 LIMIT = 1024 * 1024
-CAPABILITIES = {'store': 1, 'sketch': 1, 'check': 1, **proposal.CAPABILITIES, **changes.CAPABILITIES, **content.CAPABILITIES}
+CAPABILITIES = {'store': 1, 'sketch': 1, 'check': 1, **proposal.CAPABILITIES, **changes.CAPABILITIES, **content.CAPABILITIES,
+                **landscapes.CAPABILITIES}
 
 
 def describe(args):
@@ -35,7 +37,7 @@ def describe(args):
         version = '0.0.0-development'
     except ValueError:
         raise store.StoreError('unavailable', 'Reinstall the companion with a valid package manifest.')
-    return {'packageVersion': version, 'protocol': {'major': 1, 'minor': 0},
+    return {'packageVersion': version, 'protocol': {'major': 1, 'minor': 1},
             'storeFormats': {'read': [0, 1], 'write': [1]}, 'capabilities': CAPABILITIES}
 
 
@@ -48,6 +50,7 @@ OPERATIONS = {
     **proposal.OPERATIONS,
     **changes.OPERATIONS,
     **content.OPERATIONS,
+    **landscapes.OPERATIONS,
     'sketch.append': sketch.append,
     'check.list': checks.list_rules,
     'check.set': checks.set_rule,
@@ -75,6 +78,18 @@ def object_pairs(pairs):
 
 
 def reply(raw):
+    notices = {}
+    token = store.repairs.set(notices)
+    try:
+        response = dispatch(raw)
+    finally:
+        store.repairs.reset(token)
+    if notices:
+        response['warnings'] = list(notices.values())
+    return response
+
+
+def dispatch(raw):
     rid = None
     try:
         if len(raw) > LIMIT:

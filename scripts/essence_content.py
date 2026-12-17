@@ -14,7 +14,7 @@ from essence_proposal import image
 
 FOLDERS = {'portrait': None, 'landscape': 'landscapes', 'stroke': 'strokes', 'brush': 'brushes', 'month': 'sketchbook'}
 SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
-LIMIT = {'portrait': 256_000, 'landscape': 64_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000}
+LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
 CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1}
@@ -59,7 +59,6 @@ def folder(root, kind):
         yield root
     else:
         with store.fd_at(root, FOLDERS[kind], os.O_RDONLY | os.O_DIRECTORY) as fd:
-            store.check_owned(os.fstat(fd))
             yield fd
 
 
@@ -117,10 +116,17 @@ def portrait_section(portrait, index):
 
 
 # Old portraits place the landscape index in section 11. Never interpret a link as a path.
-INDEX_LINE = re.compile(r'^ {0,3}-[ \t]+\*\*[^*\n]+\*\*[ \t]+\((?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md\)\.[ \t]+Triggers:[ \t]*(.*?)(?:\.[ \t]+Last updated:.*|\.?)$', re.I)
+INDEX_LINE = re.compile(r'^ {0,3}-[ \t]+(?:\*\*[^*\n]+\*\*[ \t]+\((?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md\)'
+                        r'|[^`*\n]+?:[ \t]+`(?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md`)'
+                        r'\.[ \t]+Triggers:[ \t]*(.*?)(?:\.[ \t]+Last updated:.*|\.?)$', re.I)
 # Metadata belongs in the header, before document prose. Never scan Markdown
 # bodies for authorization: a fenced, commented or quoted example is just text.
-TRIGGER_LINE = re.compile(r'\A(?:[ \t]*\r?\n)*(?:#{1,2} [^<`\r\n]+\r?\n(?:[ \t]*\r?\n)*)?(Triggers:[ \t]*([^<`>\r\n]*))(?=\r?\n|\Z)')
+# Up to eight plain header lines (Last updated:, a one-line intro) may come before Triggers:, as the hooks
+# write it, a > note included. A heading, list, fence or markup line ends the header.
+TRIGGER_LINE = re.compile(r'\A(?:[ \t]*\r?\n)*(?:#{1,2} [^<`\r\n]+\r?\n(?:[ \t]*\r?\n)*)?'
+                          r'(?:(?!Triggers:)[^\s#<`~*+|-][^<`\r\n]*\r?\n(?:[ \t]*\r?\n)*){0,8}'
+                          r'(Triggers:[ \t]*([^<`>\r\n]*))(?=\r?\n|\Z)')
+TERMS = 64
 
 
 def old_index(portrait):
@@ -136,13 +142,13 @@ def old_index(portrait):
         if marker:
             fence = marker[1]
         elif match := INDEX_LINE.fullmatch(line):
-            result[match[1]] = [w.strip() for w in match[2].split(',') if w.strip()][:24]
+            result[match[1] or match[2]] = [w.strip() for w in match[3].split(',') if w.strip()][:TERMS]
     return result
 
 
 def landscape_terms(header, slug, fallback):
     explicit = TRIGGER_LINE.match(header)
-    return ([w.strip() for w in explicit[2].split(',') if w.strip()][:24]
+    return ([w.strip() for w in explicit[2].split(',') if w.strip()][:TERMS]
             if explicit else fallback.get(slug, []))
 
 
@@ -277,7 +283,7 @@ def browse_read(a):
 
 
 def terms(values):
-    if not isinstance(values, list) or len(values) > 24:
+    if not isinstance(values, list) or len(values) > TERMS:
         invalid()
     for term in values:
         text(term, 80)
@@ -297,7 +303,7 @@ def replace_at(parent, leaf, data, expected, db):
     # Exchange rather than replace: a lock-free editor's inode is never
     # unlinked. Keep the displaced inode (including later writes to open FDs).
     if not expected[4] & stat.S_IWUSR:
-        store.unsafe()
+        store.unsafe(store.path_at(parent, leaf), 'owner is not allowed to write')
     slot = 'previous-landscape-' + secrets.token_hex(16)
     store.new_file(db, slot, data)
     exchanged = False
@@ -352,7 +358,7 @@ def browse_create(a):
     with store.open_store(a['path'], exclusive=True) as root:
         store.require_native(root)
         try:
-            os.mkdir(FOLDERS[kind], 0o700, dir_fd=root)
+            store.mkdir_at(root, FOLDERS[kind])
             os.fsync(root)
         except FileExistsError:
             pass

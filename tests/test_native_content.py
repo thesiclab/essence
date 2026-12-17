@@ -119,7 +119,7 @@ except c.store.StoreError as error: print(error.code)
         path.chmod(0o640)
         base = self.ok('browse.read', id=row['id'])['baseHash']
         self.ok('browse.edit', id=row['id'], baseHash=base, text='# Kept\n')
-        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_filtered_page_refuses_bytes_changed_after_its_digest(self):
         month = self.store / 'sketchbook/2026-12.md'
@@ -196,6 +196,33 @@ except c.store.StoreError as error: print(error.code)
             document.write_text('# Pear\n\n' + quote + '\n')
             self.assertEqual(self.ok('context.select', event='input', query='secret')['items'], [])
             self.assertEqual(self.ok('context.select', event='input', query='apple')['items'][0]['id'], row['id'])
+
+    def test_hooks_written_landscape_header_and_index_give_triggers(self):
+        row = self.landscape('orchard', 'pear')
+        document = self.store / 'landscapes/orchard.md'
+        document.write_text('# Orchard\n\nLast updated: 2026-12-13\nA landscape is the picture of one area.\n\n'
+                            'Triggers: apple, ' + ', '.join(f'fruit{i}' for i in range(40)) + '\n\n## Now\n')
+        self.assertEqual(self.ok('browse.read', id=row['id'])['triggers'][:2], ['apple', 'fruit0'])
+        self.assertEqual(len(self.ok('browse.read', id=row['id'])['triggers']), 41)
+        self.assertEqual(self.ok('context.select', event='input', query='fruit39')['items'][0]['id'], row['id'])
+        page = self.ok('browse.read', id=row['id'])
+        self.ok('browse.triggers', id=row['id'], baseHash=page['baseHash'], triggers=['quince'])
+        text = document.read_text()
+        self.assertIn('Last updated: 2026-12-13\nA landscape is the picture of one area.\n\nTriggers: quince\n', text)
+        # Without a header line, the portrait's section 11 line in the hooks shape supplies triggers.
+        document.write_text('# Orchard\n\n- Triggers: in a list is body text\n')
+        with (self.store / 'portrait.md').open('a') as f:
+            f.write('\n- Orchard: `~/.claude/essence/landscapes/orchard.md`. Triggers: plum, damson. Last updated: 2026-12-13.\n')
+        self.assertEqual(self.ok('browse.read', id=row['id'])['triggers'], ['plum', 'damson'])
+        self.assertEqual(self.ok('context.select', event='input', query='damson')['items'][0]['id'], row['id'])
+
+    def test_large_landscape_lists_reads_and_edits(self):
+        row = self.landscape('orchard', 'pear')
+        page = self.ok('browse.read', id=row['id'])
+        big = '# Orchard\nTriggers: pear\n' + ('- a fact (2026-12-13, checked)\n' * 3500)
+        self.assertGreater(len(big), 100_000)
+        self.ok('browse.edit', id=row['id'], baseHash=page['baseHash'], text=big)
+        self.assertEqual([x['id'] for x in self.ok('browse.list', kind='landscape')['items']], [row['id']])
 
     def test_portrait_save_refuses_unsupported_shape_and_readonly_digest_before_mutating(self):
         page = self.ok('browse.read', id='portrait')

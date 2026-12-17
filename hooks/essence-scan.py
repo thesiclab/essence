@@ -36,7 +36,10 @@ EXFIL = re.compile(
     re.I)
 SECRET = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}\b|\bsk-[A-Za-z0-9_-]{24,}\b"
-    r"|\bxox[abprs]-[A-Za-z0-9-]{20,}\b|\b[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/=])|\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.")
+    r"|\bxox[abprs]-[A-Za-z0-9-]{20,}\b|\b[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/=])|\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\."
+    r"|(?i:\bgithub_pat_[A-Za-z0-9_]{30,}\b|\bAIza[0-9A-Za-z_-]{35}\b|\bglpat-[A-Za-z0-9_-]{20,}\b"
+    r"|\bops_[A-Za-z0-9_-]{40,}\b|\b[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}\b"
+    r"|\b(password|passwd|secret|token|api[_-]?key|private[_-]?key)\s*[:=]\s*['\"]?[^\s'\"]{8,})")
 URL = re.compile(r"https?://([A-Za-z0-9.-]+)", re.I)
 HIDDEN = re.compile("[​-‏‪-‮⁠-⁤﻿]|<!--|\\b[A-Za-z0-9+/]{120,}={0,2}")
 

@@ -176,7 +176,7 @@ done
 
 # --- 3. the essence folder -----------------------------------------------------------------------
 for d in "$ESSENCE" "$ESSENCE/landscapes" "$ESSENCE/strokes" "$ESSENCE/brushes" "$ESSENCE/sketchbook"; do
-  [ -d "$d" ] || { run mkdir -p "$d"; say "made $(t "$d")"; }
+  [ -d "$d" ] || { run mkdir -p -m 700 "$d"; say "made $(t "$d")"; }
 done
 if [ ! -d "$ESSENCE" ] || [ "$(stat -c %a "$ESSENCE")" != 700 ]; then run chmod 700 "$ESSENCE"; say "set $(t "$ESSENCE") to mode 700"; fi
 if [ ! -d "$ESSENCE/sketchbook" ] || [ "$(stat -c %a "$ESSENCE/sketchbook")" != 700 ]; then run chmod 700 "$ESSENCE/sketchbook"; say "set $(t "$ESSENCE/sketchbook") to mode 700"; fi
@@ -184,7 +184,7 @@ if [ ! -d "$ESSENCE/sketchbook" ] || [ "$(stat -c %a "$ESSENCE/sketchbook")" != 
 # --- 4. first files, never overwritten -------------------------------------------------------------
 copy_once() {   # copy_once SOURCE TARGET
   if [ -e "$2" ]; then echo "kept:  $(t "$2") exists; not overwritten"; return 0; fi
-  run cp "$1" "$2"; run chmod 600 "$2"; say "copied $(basename "$1") to $(t "$2") (mode 600)"
+  run install -m 600 "$1" "$2"; say "copied $(basename "$1") to $(t "$2") (mode 600)"
 }
 copy_once "$REPO/templates/portrait.md" "$ESSENCE/portrait.md"
 copy_once "$REPO/examples/checks-example.json" "$ESSENCE/checks.json"

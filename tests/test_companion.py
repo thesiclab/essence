@@ -53,7 +53,6 @@ class CompanionTest(unittest.TestCase):
         for name in self.allowed:
             self.assertRegex(name, r'^[\w./-]+$')
         self.assertTrue((self.pkg / 'LICENSE').is_file())
-        self.assertTrue((self.pkg / 'adapters/omp/LICENSE-MIT').is_file())
 
     def test_clean_install_and_upgrade_keep_user_changes(self):
         self.install('--dry-run')

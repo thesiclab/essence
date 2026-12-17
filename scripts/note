@@ -14,11 +14,44 @@ f="$dir/current.md"
 if [ $# -gt 0 ]; then text="$*"; else text=$(cat); fi
 text=$(printf '%s' "$text" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
 [ -n "$text" ] || { echo "note: empty text, nothing written" >&2; exit 1; }
-[ -e "$f" ] || { echo "note: no sketchbook at $f (run: sketchbook-rotate --init)" >&2; exit 1; }
-if command -v flock >/dev/null 2>&1; then
-  exec 9>>"$dir/.lock"
-  flock -w 10 9 || { echo "note: the sketchbook is busy (a rotation?), nothing written; try again" >&2; exit 1; }
-fi
+if [ ! -e "$f" ]; then echo "note: no sketchbook at $f (run: sketchbook-rotate --init)" >&2; exit 1; fi
 if [ -n "${ESSENCE_TZ:-}" ]; then stamp=$(TZ="$ESSENCE_TZ" date '+%Y-%m-%d %H:%M %Z'); else stamp=$(date '+%Y-%m-%d %H:%M %Z'); fi
-printf -- '- %s %s\n' "$stamp" "$text" >> "$f"
-echo "note: added at $stamp to $(basename "$(readlink -f "$f")")"
+exec python3 - "$dir" "$stamp" 3<<<"$text" <<'PY'
+import fcntl, os, re, stat, sys, time
+
+folder, stamp = sys.argv[1:]
+with os.fdopen(3, encoding='utf8', errors='surrogateescape', newline='') as note:
+    text = note.read().removesuffix('\n')
+flags = os.O_NOFOLLOW | os.O_NONBLOCK
+
+def private(fd, name):
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+        sys.exit(f'note: unsafe {name}, nothing written')
+    os.fchmod(fd, 0o600)
+
+try:
+    book = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | flags)
+    lock = os.open('.lock', os.O_WRONLY | os.O_CREAT | flags, 0o600, dir_fd=book)
+    private(lock, '.lock')
+    end = time.monotonic() + 10
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic() >= end:
+                sys.exit('note: the sketchbook is busy (a rotation?), nothing written; try again')
+            time.sleep(0.2)
+    # Older books can use an absolute link to the month in this folder.
+    name = os.readlink('current.md', dir_fd=book).removeprefix(os.path.realpath(folder) + '/')
+    if not re.fullmatch(r'\d{4}-\d{2}(?:-\d{2})?\.md', name):
+        sys.exit('note: current.md does not point at a month in the sketchbook')
+    month = os.open(name, os.O_WRONLY | os.O_APPEND | flags, dir_fd=book)
+    private(month, name)
+    with os.fdopen(month, 'a', encoding='utf8', errors='surrogateescape') as out:
+        out.write(f'- {stamp} {text}\n')
+except OSError as exc:
+    sys.exit(f'note: {exc.strerror}, nothing written')
+print(f'note: added at {stamp} to {name}')
+PY

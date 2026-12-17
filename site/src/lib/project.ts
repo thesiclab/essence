@@ -70,6 +70,7 @@ const release = changelog.match(
 );
 export const version = release ? release[1] : "";
 export const releaseDate = release ? release[2] : "";
+export const releaseUrl = `${repoUrl}/releases/tag/v${version}`;
 
 /** Every released version, newest first, with its changelog section as plain text (for feed.xml). */
 export const releases: { version: string; date: string; notes: string }[] = [];
@@ -107,21 +108,33 @@ function gitDate(): string {
 export const updated = env("ESSENCE_UPDATED") || gitDate() || releaseDate;
 
 export const license = {
-  spdx: "AGPL-3.0-or-later",
-  name: "GNU AGPL 3.0 or later",
+  spdx: "MIT",
+  name: "MIT",
   url: repoUrl
-    ? `${repoUrl}/blob/main/LICENSE`
-    : "https://www.gnu.org/licenses/agpl-3.0.html",
+    ? `${repoUrl}/blob/v${version}/LICENSE`
+    : "https://opensource.org/license/mit",
 };
 
-/** The one line that installs it. */
+export const claudeSetupUrl = `${repoUrl}/blob/main/docs/setup.md`;
+
+export const trailcam = {
+  url: "https://trailcam.sh/",
+  source: "https://github.com/thesiclab/trailcam",
+};
+export const item17 = {
+  url: "https://item17.thesiclab.ai/",
+  source: "https://github.com/thesiclab/item17",
+};
+export const labUrl = "https://thesiclab.ai/";
+
+/** The install line for the Claude Code hooks. */
 export const installLine = repoUrl
   ? `git clone ${repoUrl}.git && cd ${repoUrl.split("/").pop()} && ./install.sh`
   : "./install.sh";
 
 export const title = "Essence · an AI that remembers who it is";
 export const description =
-  "Essence is a small set of files and hooks that carries a Claude Code agent across the gap between sessions: who it is with its person, and the picture of each area of work.";
+  "Essence carries an AI coding agent’s identity and work context across sessions in local Markdown. Use the Claude Code hooks or Trailcam’s optional native companion.";
 
 /** An absolute URL on this site. */
 export const abs = (p: string) => siteUrl + (p.startsWith("/") ? p : `/${p}`);

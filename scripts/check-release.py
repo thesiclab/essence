@@ -13,7 +13,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = {'package.json', 'LICENSE', 'README.md', 'adapters/omp/LICENSE-MIT',
+REQUIRED = {'package.json', 'LICENSE', 'README.md',
             'adapters/omp/essence-hooks.ts', 'install.sh', 'scripts/install-bundled.py',
             'templates/portrait.md', 'examples/settings-hooks.json'}
 

@@ -372,11 +372,19 @@ h3 {
 }
 
 .mast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
   font-weight: 800;
   font-size: 1.4rem;
   border-bottom: 2px solid var(--ink);
   padding-bottom: var(--s1);
   margin-bottom: var(--s5);
+}
+
+.mast a {
+  font-size: 1rem;
 }
 
 .hero h1 {

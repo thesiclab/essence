@@ -67,6 +67,11 @@ def load_rules(path):
         raise RulesError(f"rules file {path} does not exist")
     except Exception as e:
         raise RulesError(f"rules file {path} is not valid JSON ({type(e).__name__}: {e})")
+    return parse_rules(raw, path)
+
+
+def parse_rules(raw, path):
+    """Validated rules from parsed JSON. Raises RulesError on anything malformed."""
     if not isinstance(raw, dict) or not isinstance(raw.get("rules"), list):
         raise RulesError(f"rules file {path} needs an object with a 'rules' list")
     out = []
