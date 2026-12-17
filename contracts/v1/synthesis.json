@@ -242,6 +242,10 @@
     }
   ],
   "grammar2": {
+    "landscapeAppend": {
+      "capability": 1,
+      "notes": "With landscapeAppend: 1, a grammar-2 append to an existing landscape may specify heading, the exact unique ATX heading line outside fenced code. The append goes at the end of that section, including subsections, or at end of file without heading. Missing or ambiguous headings refuse the proposal. A caller supplying the append directly may pass includeTargetText: false to proposal.prepare with exactly one existing landscape target; the response omits target text but still binds the current revision."
+    },
     "notes": "Send schemaVersion: 2 to proposal.prepare, proposal.validate and proposal.record (capability synthesis >= 2). Targets are required: portrait sections by sectionId (communication, trust, active-context, lessons, edges, episodes, voice, decisions, context-history, landscapes; never identity), up to 6 landscapes as landscape:<slug>, and landscape:new to allow one new landscape. The prompt carries each target's whole text; when system + prompt exceed systemAndPromptBytes, prepare fails with invalid_request and the host drops targets and asks again. A missing or repeated replace.old skips that edit (reported in skipped). Any guard refuses the whole run with error code refused and a fixed reason: portrait-headings, section-1-changed, portrait-size, portrait-shrank, landscape-size, landscape-exists, landscape-shape, landscape-link, or scan: added text looks planted (<kinds>). Suggestions that pass the scan go to synthesis-inbox.md after approval, or at record when nothing is left to approve.",
     "limits": {
       "systemAndPromptBytes": 196608,
