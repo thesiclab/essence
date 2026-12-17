@@ -3,13 +3,17 @@ import Notice from './Notice.astro';
 import PigmentKey from './PigmentKey.astro';
 import PencilBox from './PencilBox.astro';
 import Facts from './Facts.astro';
-import { repoUrl, track } from '../lib/project';
+import { claudeSetupUrl, item17, labUrl, repoUrl, trailcam, track } from '../lib/project';
 import { tornPolygon, pencilLine } from '../lib/rough';
 ---
 
 <header class="hero">
   <div class="wrap">
-    <p class="mast">Essence</p>
+    <nav class="mast" aria-label="The SiC Lab tools">
+      <span aria-current="page">Essence</span>
+      <a href={trailcam.url} {...track('xsite', { target: 'trailcam' })}>Trailcam</a>
+      <a href={item17.url} {...track('xsite', { target: 'item17' })}>Item 17</a>
+    </nav>
     <h1>An AI that remembers who it is.</h1>
     <Facts />
 
@@ -18,15 +22,27 @@ import { tornPolygon, pencilLine } from '../lib/rough';
     <div class="spread">
       <div class="lead">
         <p>
-          A Claude Code agent starts every session with no memory. Essence is a
-          small set of files and hooks. It carries four things across that gap:
-          who the agent is with its person, the picture of each area of work,
-          how it does the things it has done before, and what it is able to
-          touch.
+          Essence gives a coding agent a memory across sessions. It keeps
+          the agent’s identity, work context, procedures and running notes in
+          Markdown files on your machine.
         </p>
         <p>
-          It used to be called session&#8209;essence. The word "session" went
-          because the system stopped being about one session.
+          <strong>Claude Code:</strong> Use the <a href={claudeSetupUrl}>existing hooks</a>.
+          You don’t need Trailcam or Item 17. The walkthrough below describes this setup.
+        </p>
+        <p>
+          <strong><a href={trailcam.url} {...track('xsite', { target: 'trailcam' })}>Trailcam</a>:</strong>
+          The terminal coding agent uses a separate, optional Essence companion
+          for memory. It doesn’t need Claude Code or its hooks. Open <code>/essence</code>
+          in a compatible Trailcam installation to manage memory. Trailcam works
+          without the companion. <a href={trailcam.source}>Trailcam source</a>.
+        </p>
+        <p>
+          <strong><a href={item17.url} {...track('xsite', { target: 'item17' })}>Item 17</a>:</strong>
+          A separate framework that gives unattended jobs their own identities
+          and mediates access to service credentials. It isn’t required for
+          Essence. <a href={item17.source}>Item 17 source</a>.
+          All three projects are from <a href={labUrl} {...track('xsite', { target: 'thesiclab' })}>The SiC Lab</a>.
         </p>
       </div>
 
