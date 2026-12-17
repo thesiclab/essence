@@ -27,7 +27,7 @@ There are two ways through the install. `./install.sh` does the mechanical part 
 
 ### Limits
 
-- Essence runs on Claude Code hooks and reads Claude Code's transcript format. It does not work with other agents.
+- The hooks in this guide read Claude Code's transcript format and work only with Claude Code. [Essence in Trailcam](https://github.com/thesiclab/trailcam/blob/main/docs/trailcam/essence.md) uses a separate companion, not these hooks.
 - It is tested on Linux. On macOS, the synthesis does not run as it is: it uses GNU `stat -c`, which macOS does not have. The other hooks use only bash, Python, `awk`, `shasum` and `date` options that macOS also has, but that was read from the code, not tested.
 - The install gives your agent an empty portrait. The character in a mature portrait comes from months of corrections, one at a time. No install can supply that.
 
