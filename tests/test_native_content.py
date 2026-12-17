@@ -52,6 +52,43 @@ class NativeContent(unittest.TestCase):
         self.assertTrue(identity['omitted'])
         self.assertLessEqual(sum(len(x['text'].encode()) for x in r['items']), 32)
 
+    def test_recent_sketches_are_the_newest_whole_lines_within_their_share(self):
+        self.assertEqual([x['id'] for x in self.ok('context.select', event='start')['items']], ['portrait'])
+        for note in ('First note of the month.', 'Second note.', 'Newest note.'):
+            month = self.ok('sketch.append', text=note)['id']
+        r = self.ok('context.select', event='start', budgetBytes=4096, sketchBytes=60)
+        sketch = r['items'][-1]
+        self.assertEqual(sketch['id'], month)
+        self.assertTrue(sketch['omitted'])
+        self.assertIn('Newest note.', sketch['text'])
+        self.assertNotIn('First note', sketch['text'])
+        self.assertTrue(sketch['text'].startswith('- '))
+        self.assertLessEqual(len(sketch['text'].encode()), 60)
+        self.assertLessEqual(sum(len(x['text'].encode()) for x in r['items']), 4096)
+        self.assertEqual(self.request('context.select', event='input', query='x', sketchBytes=10)['error']['code'],
+                         'invalid_request')
+        self.assertEqual(self.request('context.select', event='start', budgetBytes=10, sketchBytes=11)['error']['code'],
+                         'invalid_request')
+
+    def test_recent_sketches_preserve_exact_byte_boundaries(self):
+        self.ok('sketch.append', text='Older note with café.')
+        month = self.ok('sketch.append', text='Newest note with 雪.')['id']
+        full = self.ok('browse.read', id=month)['text']
+        previous, newest = full.splitlines(keepends=True)[-2:]
+        fit = len((previous + newest).encode())
+        inside_multibyte = len(full.encode().split('é'.encode(), 1)[1]) + 1
+
+        for room, expected, omitted in (
+            (len(full.encode()), full, False),
+            (fit, previous + newest, True),
+            (fit - 1, newest, True),
+            (inside_multibyte, newest, True),
+            (len(newest.encode()) - 1, '', True),
+        ):
+            with self.subTest(sketchBytes=room):
+                r = self.ok('context.select', event='start', sketchBytes=room)
+                self.assertEqual(r['items'][-1], dict(id=month, text=expected, omitted=omitted))
+
     def test_stale_manual_edit_preserves_newer_text(self):
         row = self.landscape('orchard', 'pear')
         page = self.ok('browse.read', id=row['id'])
