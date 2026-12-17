@@ -4,8 +4,7 @@ import { repoUrl, track } from '../lib/project';
 
 const limits = [
   'It is built for one person and one agent.',
-  'The public repository holds the hooks, the studio engine, the templates and the tests.',
-  'Synthesis is no longer local. It uses the model provider the agent already runs on. The files stay on the owner\'s machine.',
+  'The memory files stay on your machine. Learning can send selected context to a model provider; the local Trailcam companion does not contact the provider itself.',
 ];
 ---
 
@@ -18,13 +17,14 @@ const limits = [
     <div class="repo">
       <h3>The repository</h3>
       <p>
-        The repository holds the hooks, the studio engine, the templates
-        and the tests. Its README has the install steps.
+        The repository holds the native companion, hooks, studio engine,
+        templates and tests. Its README has the setup options.
       </p>
       <p>Its old name was session-essence.</p>
       <p>
-        The hooks are wired in <code>~/.claude/settings.json</code>.
-        The files live in <code>~/.claude/essence/</code>.
+        With the Claude Code hooks, settings live in <code>~/.claude/settings.json</code>
+        and the memory files live in <code>~/.claude/essence/</code>.
+        In Trailcam, <code>/essence</code> shows and manages the selected store.
       </p>
       <p>
         <a href={repoUrl} target="_blank" rel="noopener" {...track('github', { where: 'limits' })}>

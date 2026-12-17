@@ -2,7 +2,7 @@
 // CHANGELOG.md ("## [X.Y.Z] - YYYY-MM-DD"). "Unreleased" is left out. The item text is the
 // release's own changelog section, as plain text.
 import type { APIRoute } from "astro";
-import { abs, repoUrl, releases } from "../lib/project";
+import { abs, description, license, repoUrl, releases, releaseUrl, version } from "../lib/project";
 
 const esc = (s: string) =>
   s
@@ -19,7 +19,7 @@ export const GET: APIRoute = () => {
     .map(
       (r) => `    <item>
       <title>Essence ${esc(r.version)}</title>
-      <link>${esc(changelogUrl)}</link>
+      <link>${esc(r.version === version ? releaseUrl : changelogUrl)}</link>
       <guid isPermaLink="false">essence-${esc(r.version)}</guid>
       <pubDate>${rfc822(r.date)}</pubDate>
       <description>${esc(r.notes)}</description>
@@ -32,7 +32,7 @@ export const GET: APIRoute = () => {
     <title>Essence releases</title>
     <link>${abs("/")}</link>
     <atom:link href="${abs("/feed.xml")}" rel="self" type="application/rss+xml" />
-    <description>Each released version of Essence, with its changelog notes.</description>
+    <description>${esc(`${description} Current release: ${version} (${license.name}).`)}</description>
     <language>en</language>${releases[0] ? `\n    <lastBuildDate>${rfc822(releases[0].date)}</lastBuildDate>` : ""}
 ${items}
   </channel>

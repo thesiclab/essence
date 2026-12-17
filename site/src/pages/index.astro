@@ -20,14 +20,14 @@ const jsonld = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareSourceCode',
   name: 'Essence',
-  description: 'A Claude Code agent starts every session with no memory. Essence is a small set of files and hooks that carries it across that gap.',
+  description: P.description,
   url: P.abs('/'),
   codeRepository: P.repoUrl,
   version: P.version,
   dateModified: P.updated,
   license: `https://spdx.org/licenses/${P.license.spdx}.html`,
   programmingLanguage: ['Python', 'Shell'],
-  runtimePlatform: 'Claude Code',
+  runtimePlatform: ['Claude Code', 'Trailcam'],
   ...(P.authorName ? { author: { '@type': 'Person', name: P.authorName, url: P.authorUrl } } : {}),
 };
 ---
