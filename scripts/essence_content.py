@@ -486,10 +486,11 @@ def recent_sketches(root, room):
         data = read_bytes(root, months[-1])
     except FileNotFoundError:
         return []
-    tail = data[-room:]
-    if len(tail) < len(data):
-        tail = tail[tail.find(b'\n') + 1:] if b'\n' in tail else b''
-    return [{'id': months[-1], 'text': decoded(tail), 'omitted': len(tail) < len(data)}]
+    start = max(0, len(data) - room)
+    if start and data[start - 1] != 10:  # LF means the first line already fits.
+        newline = data.find(b'\n', start)
+        start = len(data) if newline == -1 else newline + 1
+    return [{'id': months[-1], 'text': decoded(data[start:]), 'omitted': start > 0}]
 
 
 OPERATIONS = {'browse.list': browse_list, 'browse.read': browse_read, 'browse.create': browse_create,
