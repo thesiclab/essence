@@ -1,0 +1,81 @@
+name: Deploy site
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['site/**', 'README.md', 'CHANGELOG.md', '.github/workflows/deploy-site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check Worker bundle
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: cp worker/_headers dist/_headers
+      - run: npx --yes wrangler@4.158.0 deploy --dry-run
+
+  deploy:
+    name: Deploy to Cloudflare
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: ${{ vars.ESSENCE_SITE_URL }}
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - name: Build site
+        env:
+          ESSENCE_SITE_URL: ${{ vars.ESSENCE_SITE_URL }}
+          ESSENCE_UMAMI_ID: ${{ vars.ESSENCE_UMAMI_ID }}
+          ESSENCE_UMAMI_DOMAINS: ${{ vars.ESSENCE_UMAMI_DOMAINS }}
+          ESSENCE_UMAMI_SALT: ${{ vars.ESSENCE_UMAMI_SALT }}
+          ESSENCE_UMAMI_RETENTION: ${{ vars.ESSENCE_UMAMI_RETENTION }}
+          ESSENCE_FOOTER_LINKS: ${{ vars.ESSENCE_FOOTER_LINKS }}
+          ESSENCE_REL_ME: ${{ vars.ESSENCE_REL_ME }}
+          ESSENCE_AI_TRAINING: ${{ vars.ESSENCE_AI_TRAINING }}
+          ESSENCE_PRIVACY: ${{ vars.ESSENCE_PRIVACY }}
+          ESSENCE_PRIVACY_OPERATOR: ${{ vars.ESSENCE_PRIVACY_OPERATOR }}
+          ESSENCE_PRIVACY_CONTACT: ${{ vars.ESSENCE_PRIVACY_CONTACT }}
+          ESSENCE_PRIVACY_DATE: ${{ vars.ESSENCE_PRIVACY_DATE }}
+          ESSENCE_PRIVACY_LOGS: ${{ vars.ESSENCE_PRIVACY_LOGS }}
+          ESSENCE_PRIVACY_ANALYTICS: ${{ vars.ESSENCE_PRIVACY_ANALYTICS }}
+        run: npm run build
+      - run: cp worker/_headers dist/_headers
+      - name: Deploy with Wrangler
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ESSENCE_SITE_URL: ${{ vars.ESSENCE_SITE_URL }}
+        run: |
+          route=$(node --input-type=module -e 'const url = new URL(process.env.ESSENCE_SITE_URL); if (url.href !== `https://${url.hostname}/`) throw new Error("ESSENCE_SITE_URL must be an HTTPS origin"); console.log(`${url.hostname}/*`);')
+          npx --yes wrangler@4.158.0 deploy --route "$route"

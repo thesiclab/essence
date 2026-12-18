@@ -1,0 +1,11 @@
+{
+  "name": "essence-site",
+  "compatibility_date": "2026-12-17",
+  "main": "worker/index.mjs",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "force-trailing-slash"
+  },
+  "workers_dev": false,
+  "preview_urls": false
+}
