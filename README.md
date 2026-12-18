@@ -518,7 +518,7 @@ Nothing here is needed for a working copy. Every setting is read when the site i
 | `ESSENCE_UMAMI_DOMAINS` | unset | limits the tracker to the named hosts |
 | `ESSENCE_UMAMI_SALT` | `month` | what the privacy page says about how often the Umami server changes its salt: `month` (Umami's default) or `day` (only if the server runs with `SALT_ROTATION=day`) |
 | `ESSENCE_UMAMI_RETENTION` | unset | how long the Umami server keeps its data, in words ("25 months"). Unset, the privacy page says the data stays until the operator deletes it |
-| `ESSENCE_FOOTER_LINKS` | unset | a row of related sites in the footer: `Label=https://url;Label=https://url` |
+| `ESSENCE_FOOTER_LINKS` | unset | related footer links in `Label=https://url;Label=https://url` form. The footer also links to The SiC Lab, Item 17, Trailcam and Essence unless that host is already listed. |
 | `ESSENCE_REL_ME` | unset | profile URLs of the same person, as `<link rel="me">`, separated by spaces |
 | `ESSENCE_AI_TRAINING` | `disallow` | `disallow` asks AI training crawlers to stay out in robots.txt and says so on the privacy page; `allow` writes the `*` group alone |
 | `ESSENCE_PRIVACY` | `off` | the privacy page at `/privacy/`: `off`, `draft` (built, marked Draft, noindex, not linked, not in the sitemap) or `live` (linked from the footer and in the sitemap) |

@@ -1,6 +1,5 @@
-// Deterministic hand-made edges. Every swatch, slip and pencil box gets its own
-// edge from a seed string: the same seed always draws the same shape, two seeds
-// never repeat. Pure functions, run at build time; the page ships plain SVG paths.
+// Deterministic hand-made swatch edges and streaks. The same seed draws the same
+// shape. Pure functions, run at build time; the page ships plain SVG paths.
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -94,39 +93,3 @@ export function streaks(seed: string, w: number, h: number, count = 4): string {
   return d;
 }
 
-/** A rectangle drawn in pencil: four separate lines that overshoot the corners a little. */
-export function pencilBox(seed: string, w: number, h: number, pad = 3): string {
-  const rnd = random(seed);
-  const j = () => (rnd() - 0.5) * 2.2;
-  const o = () => 1 + rnd() * 4;
-  const L = pad, T = pad, R = w - pad, B = h - pad;
-  const line = (x0: number, y0: number, x1: number, y1: number) => {
-    const mx = (x0 + x1) / 2 + j(), my = (y0 + y1) / 2 + j();
-    return `M${r1(x0)} ${r1(y0)}Q${r1(mx)} ${r1(my)} ${r1(x1)} ${r1(y1)}`;
-  };
-  return (
-    line(L - o(), T + j(), R + o(), T + j()) +
-    line(R + j(), T - o(), R + j(), B + o()) +
-    line(R + o(), B + j(), L - o(), B + j()) +
-    line(L + j(), B + o(), L + j(), T - o())
-  );
-}
-
-/** A torn bottom edge for a slip of paper, as a CSS polygon in percent. */
-export function tornPolygon(seed: string, teeth = 28): string {
-  const rnd = random(seed);
-  const pts = ['0% 0%', '100% 0%'];
-  for (let i = teeth; i >= 0; i--) {
-    const x = (i / teeth) * 100;
-    const y = 100 - rnd() * 3.2 - (i % 2 ? 0.8 : 0);
-    pts.push(`${r1(x)}% ${r1(y)}%`);
-  }
-  return `polygon(${pts.join(', ')})`;
-}
-
-/** A hand-drawn underline, w wide. */
-export function pencilLine(seed: string, w: number): string {
-  const rnd = random(seed);
-  const y = () => 4 + (rnd() - 0.5) * 2.5;
-  return `M1 ${r1(y())}C${r1(w * 0.3)} ${r1(y())} ${r1(w * 0.6)} ${r1(y())} ${r1(w - 1)} ${r1(y())}`;
-}

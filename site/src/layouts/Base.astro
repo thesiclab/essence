@@ -1,6 +1,7 @@
 ---
 import '../styles/site.css';
 import Footer from '../components/Footer.astro';
+import lockup from '../assets/siclab-lockup-currentcolor.svg?raw';
 import * as P from '../lib/project';
 
 interface Props {
@@ -28,6 +29,7 @@ const ogAlt = 'Essence: an AI that remembers who it is. Four painted swatches: u
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>{title}</title>
     <meta name="description" content={description} />
     {noindex && <meta name="robots" content="noindex, follow" />}
@@ -35,8 +37,8 @@ const ogAlt = 'Essence: an AI that remembers who it is. Four painted swatches: u
     <link rel="alternate" type="text/markdown" href={markdown} title="This page as Markdown" />
     <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="Essence releases" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preload" href="/fonts/Alegreya-Regular.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/Alegreya-ExtraBold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin />
     {P.relMe.map((href) => <link rel="me" href={href} />)}
     <meta property="og:site_name" content="Essence" />
     <meta property="og:title" content={title} />
@@ -70,6 +72,20 @@ const ogAlt = 'Essence: an AI that remembers who it is. Four painted swatches: u
   </head>
   <body>
     <a class="skip" href="#content">Skip to content</a>
+    <header class="wrap">
+      <div class="topbar">
+        <div class="masthead">
+          <a class="lab-lockup" href={P.labUrl} aria-label="The SiC Lab" {...P.track('xsite', { target: 'thesiclab' })}>
+            <Fragment set:html={lockup} />
+          </a>
+          <a class="brand" href="/" aria-current={path === '/' ? 'page' : undefined}>Essence</a>
+        </div>
+        <nav aria-label="The SiC Lab tools">
+          <a href={P.trailcam.url} {...P.track('xsite', { target: 'trailcam' })}>Trailcam</a>
+          <a href={P.item17.url} {...P.track('xsite', { target: 'item17' })}>Item 17</a>
+        </nav>
+      </div>
+    </header>
     <!-- Shared paper grain for every painted swatch. -->
     <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
       <filter id="grain" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB">
@@ -86,6 +102,6 @@ const ogAlt = 'Essence: an AI that remembers who it is. Four painted swatches: u
     <main id="content">
       <slot />
     </main>
-    <Footer />
+    <Footer path={path} />
   </body>
 </html>
