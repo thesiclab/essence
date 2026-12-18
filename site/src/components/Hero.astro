@@ -1,31 +1,24 @@
 ---
 import Notice from './Notice.astro';
 import PigmentKey from './PigmentKey.astro';
-import PencilBox from './PencilBox.astro';
 import Facts from './Facts.astro';
 import { claudeSetupUrl, item17, labUrl, repoUrl, trailcam, track } from '../lib/project';
-import { tornPolygon, pencilLine } from '../lib/rough';
 ---
 
 <header class="hero">
   <div class="wrap">
-    <nav class="mast" aria-label="The SiC Lab tools">
-      <span aria-current="page">Essence</span>
-      <a href={trailcam.url} {...track('xsite', { target: 'trailcam' })}>Trailcam</a>
-      <a href={item17.url} {...track('xsite', { target: 'item17' })}>Item 17</a>
-    </nav>
-    <h1>An AI that remembers who it is.</h1>
+    <h1>An AI that remembers <span>who it is.</span></h1>
+    <p class="lede">
+      Essence gives a coding agent a memory across sessions. It keeps
+      the agent’s identity, work context, procedures and running notes in
+      Markdown files on your machine.
+    </p>
     <Facts />
 
     <PigmentKey />
 
     <div class="spread">
       <div class="lead">
-        <p>
-          Essence gives a coding agent a memory across sessions. It keeps
-          the agent’s identity, work context, procedures and running notes in
-          Markdown files on your machine.
-        </p>
         <p>
           <strong>Claude Code:</strong> Use the <a href={claudeSetupUrl}>existing hooks</a>.
           You don’t need Trailcam or Item 17. The walkthrough below describes this setup.
@@ -47,30 +40,22 @@ import { tornPolygon, pencilLine } from '../lib/rough';
       </div>
 
       <div class="margin">
-        <!-- Pull quote from the live portrait: a slip taped into the margin. -->
-        <figure class="slip">
-          <span class="slip-tape" aria-hidden="true"></span>
-          <div class="slip-paper" style={`clip-path: ${tornPolygon('hero-slip')}`}>
-            <blockquote>
-              <p>
-                “I don't hold yesterday in my head. I start from what's written. So
-                what I write down today is who shows up tomorrow.”
-              </p>
-            </blockquote>
-            <figcaption>from the live portrait</figcaption>
-          </div>
+        <figure class="portrait-quote">
+          <blockquote>
+            <p>
+              “I don't hold yesterday in my head. I start from what's written. So
+              what I write down today is who shows up tomorrow.”
+            </p>
+          </blockquote>
+          <figcaption>from the live portrait</figcaption>
         </figure>
 
         <p class="actions">
           <a class="action-box" href="#how">
-            <PencilBox seed="hero-how" w={190} h={54} />
             How it works <span aria-hidden="true">↓</span>
           </a>
           <a class="action-line" href={repoUrl} target="_blank" rel="noopener" {...track('github', { where: 'hero' })}>
             github
-            <svg viewBox="0 0 80 8" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-              <path d={pencilLine('hero-github', 80)} />
-            </svg>
           </a>
         </p>
 

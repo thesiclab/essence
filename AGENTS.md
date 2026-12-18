@@ -65,7 +65,7 @@ cd site && npm install && npm run build     # also: npm run dev, npm run preview
 - The synthesis agent gets Read and Edit only. Never give it Bash, Write or network tools.
 - The studio model run has no tools, ever: no Bash, no Read, no Write, no web, no MCP servers. A verb is a word the script recognises from a fixed list and does in plain Python. A verb only reads, or writes inside the studio folder. Only `studio/fetch.py` touches the network, and only hosts in an allowlist. Reading and the channel stay off by default.
 - Studio files are impersonal: "the agent", "the person", "the author". A town appears only as an invented example. `tests/test_studio_public.py` enforces it.
-- The whole repository is impersonal. The one personal name allowed is the author credit, a single line in `README.md` and in `site/src/components/Footer.astro`. `tests/test_studio_public.py` lets that line through and nothing else.
+- The whole repository is impersonal. Public author and lab credits are allowed in `README.md` and `site/src/components/Footer.astro`. `tests/test_studio_public.py` recognizes the credit lines.
 - Prose follows the writing rules in the README: short sentences, active voice, no em dashes, no filler words.
 - An agent does not deploy the site. The repository holds no deployment files.
 - Commit messages: short, imperative, say what changed. Never rewrite published history. Never delete this repository.

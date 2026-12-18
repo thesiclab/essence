@@ -1,5 +1,5 @@
 ---
-// One notebook entry: a numbered label in the margin voice, the heading, then the content.
+// One entry: a numbered cell, the label and heading, then the content.
 interface Props {
   id: string;
   label: string;
@@ -8,12 +8,13 @@ interface Props {
 }
 
 const { id, label, title, anchor } = Astro.props;
+const [number, caption] = label.split(' · ');
 ---
 
 <section class="entry" id={anchor} aria-labelledby={id}>
   <div class="wrap">
     <header class="entry-head">
-      <p class="entry-label">{label}</p>
+      <p class="entry-label"><span class="entry-number">{number}</span> {caption}</p>
       <h2 id={id}>{title}</h2>
     </header>
     <slot />
