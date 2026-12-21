@@ -1,0 +1,175 @@
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+PLUGIN = Path(__file__).resolve().parents[2] / "adapters" / "hermes"
+SPEC = importlib.util.spec_from_file_location("hermes_essence_under_test", PLUGIN / "__init__.py")
+essence = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = essence
+SPEC.loader.exec_module(essence)
+from hermes_essence_under_test.learning import ModelRoute, Turn, extract_turn, synthesize
+from hermes_essence_under_test.store import EssenceError
+
+
+class Turns(unittest.TestCase):
+    def test_only_current_typed_and_final_text_enters_synthesis(self):
+        history = [
+            {"role": "user", "_row_id": 2, "content": "old prompt"},
+            {"role": "user", "_row_id": 5, "content": "typed question", "api_content": "injected memory"},
+            {"role": "assistant", "_row_id": 6, "content": "intermediate", "tool_calls": [{}]},
+            {"role": "tool", "_row_id": 7, "content": "private tool output"},
+            {"role": "assistant", "_row_id": 8, "content": "final", "reasoning": "private rationale"},
+        ]
+        prompt = [{"type": "text", "text": "typed question"}, {"type": "image_url", "image_url": "private media"}]
+        turn = extract_turn("s1", prompt, "final", history, lambda row: row["role"] == "user")
+        self.assertEqual(turn.messages, [{"role": "user", "text": "typed question"},
+                                         {"role": "assistant", "text": "final"}])
+        self.assertEqual((turn.first, turn.last), (5, 8))
+        del history[-1]["_row_id"]
+        self.assertIsNone(extract_turn("s1", prompt, "final", history, lambda row: True))
+
+
+class NativeEssence(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory(dir=Path.home())
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def agent(self, name, *, action=None, hosted=False):
+        home = self.root / name
+        home.mkdir()
+        provider = essence.Essence({"action_landscape": action}, hosted=hosted)
+        provider.initialize("same-session", hermes_home=home)
+        return provider
+
+    def set_identity(self, plugin, text):
+        self.assertEqual(self.tool(plugin, "essence_identity", text=text)["id"], "portrait")
+
+    def tool(self, plugin, name, **args):
+        return json.loads(plugin.handle_tool_call(name, args))
+
+    def test_two_homes_resume_without_mixing_memory(self):
+        atlas, morgan = self.agent("atlas"), self.agent("morgan")
+        self.set_identity(atlas, "I am Atlas.")
+        self.set_identity(morgan, "I am Morgan.")
+        month = self.tool(atlas, "essence_note", text="Atlas documented the orchard handoff.")["id"]
+        a = atlas.remember("same-session", "Continue.")
+        m = morgan.remember("same-session", "Continue.")
+        self.assertIn("I am Atlas.", a)
+        self.assertIn("Atlas documented the orchard handoff.", a)
+        self.assertIn("I am Morgan.", m)
+        self.assertNotIn("Atlas", m)
+        self.assertIn("orchard handoff", self.tool(atlas, "essence_read", id=month, query="orchard")["text"])
+        self.assertIn("error", self.tool(morgan, "essence_read", id=month))
+
+    def test_trigger_selection_and_compaction_refresh(self):
+        plugin = self.agent("atlas", action="landscape:rules")
+        plugin.store.call("browse.create", kind="landscape", slug="rules", title="Rules", triggers=["rules"])
+        plugin.store.call("browse.create", kind="landscape", slug="orchard", title="Orchard", triggers=["pear"])
+        self.set_identity(plugin, "I am Atlas.")
+        first = plugin.remember("s1", "rules and pears")
+        self.assertEqual(first.count("[landscape:rules]"), 1)
+        self.assertIn("[landscape:orchard]", first)
+        self.assertEqual(plugin.remember("s1", "other"), "")
+        self.set_identity(plugin, "I remember my orchard.")
+        plugin.refresh("s1")  # in-place compaction
+        refreshed = plugin.remember("s1", "other")
+        self.assertIn("I remember my orchard.", refreshed)
+        self.assertNotIn("[landscape:orchard]", refreshed)
+        plugin.refresh("new-session", old_session_id="s1")
+        self.assertIn("I remember my orchard.", plugin.remember("new-session", "other"))
+
+    def test_newest_complete_sketch_lines_survive_paging(self):
+        plugin = self.agent("atlas")
+        month = self.tool(plugin, "essence_note", text="First note in the current month.")["id"]
+        book = Path(plugin.store.path) / "sketchbook"
+        (book / "2000-01.md").write_text("# Previous month\n\n- An older note.\n", encoding="utf-8")
+        page = book / (month.split(":", 1)[1] + ".md")
+        with page.open("a", encoding="utf-8") as stream:
+            for _ in range(620):
+                stream.write("- Earlier note about an apple 🍎.\n")
+        self.tool(plugin, "essence_note", text="Newest note about a pear 🍐.")
+        text = plugin.remember("s1", "Hello")
+        self.assertIn("Newest note about a pear 🍐.", text)
+        self.assertNotIn("An older note", text)
+        self.assertNotIn("First note in the current month", text)
+        self.assertTrue(all(line.startswith("- ") for line in text.split(f"[{month}]\n")[1].splitlines()))
+
+    def test_landscape_links_open_local_strokes_and_brushes_as_text(self):
+        plugin = self.agent("finch")
+        plugin.store.call("browse.create", kind="landscape", slug="letterpress", title="Letterpress",
+                          triggers=["press"])
+        root = Path(plugin.store.path)
+        (root / "strokes" / "proof.md").write_text("# Proof a run\n\nPrint the blue test sheet.\n", encoding="utf-8")
+        (root / "brushes" / "press.md").write_text("# Letterpress\n\nThe hand lever runs the press.\n", encoding="utf-8")
+        landscape = plugin.store.read("landscape:letterpress")
+        plugin.store.call("browse.edit", id="landscape:letterpress", baseHash=landscape["baseHash"],
+                          text=landscape["text"] + "\nRead strokes/proof.md and brushes/press.md\n")
+        self.assertNotIn("The hand lever", plugin.remember("s1", "letterpress"))
+        links = self.tool(plugin, "essence_read", id="landscape:letterpress")["links"]
+        self.assertEqual(set(links), {"stroke:proof", "brush:press"})
+        for kind, identifier, text in (("stroke", "stroke:proof", "Print the blue test sheet."),
+                                        ("brush", "brush:press", "The hand lever runs the press.")):
+            with self.subTest(kind=kind):
+                self.assertIn(identifier, [item["id"] for item in self.tool(plugin, "essence_read", kind=kind)["items"]])
+                self.assertIn(text, self.tool(plugin, "essence_read", id=identifier)["text"])
+
+    def test_hosted_provider_recalls_and_can_write_without_learning(self):
+        plugin = self.agent("atlas", hosted=True)
+        self.set_identity(plugin, "I am Atlas.")
+        self.tool(plugin, "essence_note", text="I promised to test the press.")
+        self.assertIn("I am Atlas.", plugin.system_prompt_block())
+        self.assertIn("I promised to test the press.", plugin.prefetch("press", session_id="s1"))
+        plugin.capture(None, "s1", "turn", "press", "finished", [])
+        plugin.settle("s1", "turn", completed=True)
+        self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
+
+    def test_identity_edit_preserves_the_remaining_portrait(self):
+        plugin = self.agent("atlas")
+        original = plugin.store.read("portrait")["text"].split("### 2. COMMUNICATION", 1)[1]
+        self.set_identity(plugin, "I am Atlas.")
+        self.set_identity(plugin, "I am Finch.")
+        updated = plugin.store.read("portrait")["text"]
+        self.assertIn("I am Finch.", updated)
+        self.assertNotIn("I am Atlas.", updated)
+        self.assertEqual(updated.split("### 2. COMMUNICATION", 1)[1], original)
+
+    def test_learning_records_once_and_preserves_identity(self):
+        plugin = self.agent("atlas")
+        self.set_identity(plugin, "I am Atlas.")
+        store = plugin.store
+        turn = Turn("s1", 3, 7, [{"role": "user", "text": "Keep routine updates short."},
+                                  {"role": "assistant", "text": "I will keep routine updates short."}])
+        calls = []
+
+        def reply(system, prompt):
+            calls.append(system)
+            request = json.loads(prompt)
+            target = next(t for t in request["targets"] if t.get("sectionId") == "communication")
+            self.assertEqual(request["messages"], turn.messages)
+            self.assertNotIn("I am Atlas.", prompt)
+            self.assertNotIn("identity", [t.get("sectionId") for t in request["targets"]])
+            edit = {key: target[key] for key in ("documentId", "sectionId")}
+            edit.update(append="Keep routine updates short.", reason="The user explicitly asked for this.")
+            return json.dumps({"schemaVersion": 2, "requestHash": "not-a-model-generated-id",
+                               "edits": [edit], "suggestions": []})
+
+        route = ModelRoute("test-provider", "test-model", reply)
+        self.assertTrue(synthesize(store, plugin.profile, turn, route))
+        self.assertFalse(synthesize(store, plugin.profile, turn, route))
+        portrait = store.read("portrait")["text"]
+        self.assertEqual(portrait.count("Keep routine updates short."), 1)
+        self.assertIn("I am Atlas.", portrait)
+        self.assertEqual(len(calls), 1)
+
+    def test_invalid_model_output_does_not_change_store(self):
+        plugin = self.agent("atlas")
+        turn = Turn("s1", 1, 2, [{"role": "user", "text": "Hello"}, {"role": "assistant", "text": "Hello"}])
+        original = plugin.store.read("portrait")["text"]
+        with self.assertRaises(EssenceError):
+            synthesize(plugin.store, plugin.profile, turn, ModelRoute("test", "test", lambda *_: "not a proposal"))
+        self.assertEqual(plugin.store.read("portrait")["text"], original)
+        self.assertEqual(plugin.store.call("proposal.status", source=turn.source(plugin.profile))["status"], "unseen")

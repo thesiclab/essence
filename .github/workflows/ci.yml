@@ -37,6 +37,18 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NousResearch/hermes-agent
+          ref: e84079c39520fd83a678a41cbeaab2c01dc4c114 # v1.0.5
+          path: .hermes-test-source
+          persist-credentials: false
+
+      - name: Test Hermes adapter
+        run: python -m unittest discover -s tests/hermes
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.hermes-test-source
+
   native-macos:
     name: Test native store (macOS)
     runs-on: macos-latest
