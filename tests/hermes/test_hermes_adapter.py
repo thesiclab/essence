@@ -74,6 +74,19 @@ class NativeEssence(unittest.TestCase):
                          " is on hold.")
         self.assertEqual(self.tool(atlas, "essence_read", query="PEAR-1")["status"], "no_match")
 
+    def test_a_search_hit_opens_its_section_then_the_whole_file(self):
+        atlas = self.agent("atlas")
+        atlas.store.call("browse.create", kind="landscape", slug="orchard", title="Orchard", triggers=["pear"])
+        page = atlas.store.read("landscape:orchard")
+        atlas.store.call("browse.edit", id="landscape:orchard", baseHash=page["baseHash"],
+                         text=page["text"] + "\n## Handoff\n\nPEAR-17 is ready.\n\n## Later\n\nUnrelated.\n")
+        hit = self.tool(atlas, "essence_read", query="PEAR-17")["items"][0]
+        [section] = self.tool(atlas, "essence_read", id=hit["id"], section=hit["section"])["sections"]
+        self.assertEqual(section["text"], "## Handoff\n\nPEAR-17 is ready.\n\n")
+        self.assertEqual(section["line"], hit["sectionLine"])
+        whole = self.tool(atlas, "essence_read", id=hit["id"], cursor=section["cursor"])["text"]
+        self.assertIn("Unrelated.", whole)
+
     def test_trigger_selection_and_compaction_refresh(self):
         plugin = self.agent("atlas", action="landscape:rules")
         plugin.store.call("browse.create", kind="landscape", slug="rules", title="Rules", triggers=["rules"])

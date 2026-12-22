@@ -71,6 +71,33 @@ class NativeContent(unittest.TestCase):
         self.assertEqual(self.ok('browse.search', query='pear-1'),
                          {'items': [], 'nextCursor': None, 'status': 'no_match'})
 
+    def test_a_search_hit_opens_its_section_then_the_whole_file(self):
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        import essence_content
+        self.assertEqual(essence_content.CAPABILITIES['sectionRead'], 1)
+        orchard = self.landscape('orchard', 'fruit')
+        landscape = self.ok('browse.read', id=orchard['id'])
+        self.ok('browse.edit', id=orchard['id'], baseHash=landscape['baseHash'],
+                text=landscape['text'] + '\n## Handoff\n\nPEAR-17 is ready.\n\n### Detail\n\nBoxed.\n\n'
+                '```\n## Handoff\n```\n\n## Later\n\nUnrelated.\n\n## Handoff\n\nSecond handoff note.\n')
+        hit = self.ok('browse.search', query='pear-17')['items'][0]
+        read = self.ok('browse.read', id=hit['id'], section=hit['section'])
+        self.assertEqual(read['section'], 'Handoff')
+        first, second = read['sections']
+        # A section runs to the next heading of its level; deeper headings and fenced lines stay inside it.
+        self.assertEqual(first['text'], '## Handoff\n\nPEAR-17 is ready.\n\n### Detail\n\nBoxed.\n\n```\n## Handoff\n```\n\n')
+        self.assertEqual(first['line'], hit['sectionLine'])
+        self.assertEqual(second['text'], '## Handoff\n\nSecond handoff note.\n')
+        self.assertFalse(first['truncated'])
+        whole = self.ok('browse.read', id=hit['id'], cursor=first['cursor'])
+        self.assertTrue(whole['text'].startswith(first['text']))
+        self.assertIn('Unrelated.', whole['text'])
+        portrait = self.ok('browse.read', id='portrait', section='2. COMMUNICATION')['sections']
+        self.assertEqual(len(portrait), 1)
+        self.assertTrue(portrait[0]['text'].startswith('### 2. COMMUNICATION'))
+        self.assertEqual(self.ok('browse.read', id='portrait', section='No such heading')['sections'], [])
+        self.assertEqual(self.request('browse.read', id='portrait', section='a\nb')['error']['code'], 'invalid_request')
+
     def test_search_pages_without_hiding_later_notes(self):
         orchard = self.landscape('orchard', 'fruit')
         landscape = self.ok('browse.read', id=orchard['id'])

@@ -21,9 +21,12 @@ _TOOLS = {
         "Browse private Essence memory. Omit id to list documents, or pass portrait, landscape:<slug>, "
         "stroke:<slug>, brush:<slug>, or month:<YYYY-MM>. A query without id searches Essence's portrait, "
         "landscapes and sketchbook for exact words or IDs. Matching notes may disagree; quote both without "
-        "choosing one. Use nextCursor to continue. For conversations, use Hermes session_search.",
+        "choosing one. To open a search hit's section, pass its id and its section heading as section; "
+        "each match comes with its line number, and its cursor reads the whole file from there. "
+        "Use nextCursor to continue. For conversations, use Hermes session_search.",
         {"id": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
-         "cursor": {"type": "integer", "minimum": 0}, "query": {"type": "string"}}, [],
+         "cursor": {"type": "integer", "minimum": 0}, "query": {"type": "string"},
+         "section": {"type": "string"}}, [],
     ),
     "essence_learned": (
         "Show what Essence learned and why. Lists saved or proposed edits with their exact change, reason and "
@@ -218,7 +221,7 @@ class Essence(MemoryProvider):
             if tool_name == "essence_read":
                 cursor = args.get("cursor", 0)
                 if identifier := args.get("id"):
-                    result = self.store.read(identifier, cursor, args.get("query"))
+                    result = self.store.read(identifier, cursor, args.get("query"), args.get("section"))
                 elif "query" in args:
                     result = self.store.call("browse.search", cursor=cursor, query=args["query"])
                 else:
