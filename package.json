@@ -32,6 +32,7 @@
     "scripts/essence_proposal.py",
     "scripts/essence_proposal_schema.py",
     "scripts/essence_changes.py",
+    "scripts/essence_receipts.py",
     "scripts/essence_journal.py",
     "scripts/essence_content.py",
     "scripts/essence_sketch.py",

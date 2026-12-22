@@ -1,0 +1,542 @@
+"""Browsable memory and bounded context. Only logical document IDs reach the filesystem."""
+from contextlib import contextmanager
+import hashlib
+from itertools import islice
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+
+import essence_store as store
+from essence_platform import copy_policy, exchange
+from essence_proposal import image
+
+
+FOLDERS = {'portrait': None, 'landscape': 'landscapes', 'stroke': 'strokes', 'brush': 'brushes', 'month': 'sketchbook'}
+SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
+LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000}
+PAGE = 16_384
+TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
+CAPABILITIES = {'browse': 1, 'context': 1, 'localSearch': 1}
+
+
+def invalid():
+    raise store.StoreError('invalid_request', 'Select a listed document and valid content or page.')
+
+
+def text(value, limit, empty=False):
+    if not isinstance(value, str) or (not empty and not value.strip()) or '\x00' in value:
+        invalid()
+    try:
+        if len(value.encode()) > limit:
+            invalid()
+    except UnicodeEncodeError:
+        invalid()
+    return value
+
+
+def integer(value, low, high):
+    if type(value) is not int or not low <= value <= high:
+        invalid()
+    return value
+
+
+def split_id(identifier):
+    text(identifier, 150)
+    if identifier == 'portrait':
+        return 'portrait', 'portrait.md'
+    kind, sep, slug = identifier.partition(':')
+    if not sep or kind not in FOLDERS or kind == 'portrait' or not SLUG.fullmatch(slug):
+        invalid()
+    if kind == 'month' and not store.MONTH.fullmatch(slug + '.md'):
+        invalid()
+    return kind, slug + '.md'
+
+
+@contextmanager
+def folder(root, kind):
+    if kind == 'portrait':
+        yield root
+    else:
+        with store.fd_at(root, FOLDERS[kind], os.O_RDONLY | os.O_DIRECTORY) as fd:
+            store.check_owned(os.fstat(fd))
+            yield fd
+
+
+@contextmanager
+def reading(path):
+    with store.open_store(path) as root:
+        if store.read_meta(root) is not None:
+            store.require_native(root)
+        elif store.inspect_fd(root, path)['kind'] != 'legacy':
+            raise store.StoreError('not_store', 'Choose a store containing an Essence portrait.')
+        yield root
+
+
+def read_bytes(root, identifier):
+    kind, leaf = split_id(identifier)
+    with folder(root, kind) as fd:
+        return store.read_at(fd, leaf, LIMIT[kind])
+
+
+def decoded(data):
+    try:
+        return data.decode('utf-8')
+    except UnicodeDecodeError:
+        raise store.StoreError('invalid_request', 'This document must be UTF-8 text.')
+
+
+def hashed(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def edit_base(root, identifier, revision):
+    st = os.fstat(root)
+    meta = store.read_meta(root)
+    return hashed(f'{st.st_dev}:{st.st_ino}:{meta["storeId"] if meta else ""}:{identifier}:{revision}'.encode())
+
+
+def ids(root, kind):
+    if kind == 'portrait':
+        return ['portrait']
+    try:
+        with folder(root, kind) as fd:
+            return [kind + ':' + name[:-3] for name in store.names_at(fd) if name.endswith('.md')
+                    and SLUG.fullmatch(name[:-3]) and (kind != 'month' or store.MONTH.fullmatch(name))]
+    except FileNotFoundError:
+        return []
+
+
+def portrait_section(portrait, index):
+    from essence_proposal_schema import InvalidPortrait, section_heads
+    try:
+        heads = section_heads(portrait)
+    except InvalidPortrait:
+        return ''
+    return portrait[heads[index].start():heads[index + 1].start() if index + 1 < len(heads) else None]
+
+
+# Old portraits place the landscape index in section 11. Never interpret a link as a path.
+INDEX_LINE = re.compile(r'^ {0,3}-[ \t]+(?:\*\*[^*\n]+\*\*[ \t]+\((?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md\)'
+                        r'|[^`*\n]+?:[ \t]+`(?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md`)'
+                        r'\.[ \t]+Triggers:[ \t]*(.*?)(?:\.[ \t]+Last updated:.*|\.?)$', re.I)
+# Metadata belongs in the header, before document prose. Never scan Markdown
+# bodies for authorization: a fenced, commented or quoted example is just text.
+# Up to eight plain header lines (Last updated:, a one-line intro) may come before Triggers:, as the hooks
+# write it, a > note included. A heading, list, fence or markup line ends the header.
+TRIGGER_LINE = re.compile(r'\A(?:[ \t]*\r?\n)*(?:#{1,2} [^<`\r\n]+\r?\n(?:[ \t]*\r?\n)*)?'
+                          r'(?:(?!Triggers:)[^\s#<`~*+|-][^<`\r\n]*\r?\n(?:[ \t]*\r?\n)*){0,8}'
+                          r'(Triggers:[ \t]*([^<`>\r\n]*))(?=\r?\n|\Z)')
+TERMS = 64
+
+
+def old_index(portrait):
+    section = re.sub(r'<!--.*?-->', '', portrait_section(portrait, 10), flags=re.S)
+    result = {}
+    fence = ''
+    for line in section.splitlines():
+        if fence:
+            if re.fullmatch(r' {0,3}' + fence[0] + '{' + str(len(fence)) + r',}[ \t]*', line):
+                fence = ''
+            continue
+        marker = re.match(r'^ {0,3}(`{3,}|~{3,})', line)
+        if marker:
+            fence = marker[1]
+        elif match := INDEX_LINE.fullmatch(line):
+            result[match[1] or match[2]] = [w.strip() for w in match[3].split(',') if w.strip()][:TERMS]
+    return result
+
+
+def landscape_terms(header, slug, fallback):
+    explicit = TRIGGER_LINE.match(header)
+    return ([w.strip() for w in explicit[2].split(',') if w.strip()][:TERMS]
+            if explicit else fallback.get(slug, []))
+
+
+def landscape_state(root, leaf, data):
+    source = decoded(data)
+    fallback = {} if TRIGGER_LINE.search(source) else old_index(decoded(read_bytes(root, 'portrait')))
+    triggers = landscape_terms(source, leaf[:-3], fallback)
+    # A legacy index edit changes what this user is editing even if the
+    # landscape itself is unchanged. NUL cannot occur in native editing input.
+    base = hashed(data + b'\x00' + ','.join(triggers).encode()) if fallback.get(leaf[:-3]) else hashed(data)
+    return triggers, edit_base(root, 'landscape:' + leaf[:-3], base)
+
+
+def info(root, identifier, fallback):
+    kind, leaf = split_id(identifier)
+    item = {'id': identifier, 'kind': kind, 'title': 'Portrait' if kind == 'portrait' else leaf[:-3]}
+    with folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
+        store.private_file(fd, LIMIT[kind])
+        if kind == 'month':
+            return item
+        if kind == 'landscape':
+            with os.fdopen(fd, 'rb', closefd=False) as source:
+                header = decoded(source.read(LIMIT[kind] + 1))
+        else:
+            header = os.read(fd, 8192).decode('utf-8', 'ignore')
+    if heading := re.search(r'^#{1,2} (.+)$', header, re.M):
+        item['title'] = heading[1].strip()[:160]
+    if kind == 'landscape':
+        item['triggers'] = landscape_terms(header, leaf[:-3], fallback)
+    return item
+
+
+def browse_list(a):
+    kind = a.get('kind')
+    if kind is not None and (not isinstance(kind, str) or kind not in FOLDERS):
+        invalid()
+    start = integer(a.get('cursor', 0), 0, len(FOLDERS) * store.LIMIT_FILES)
+    with reading(a['path']) as root:
+        all_ids = [item for k in ([kind] if kind else FOLDERS) for item in ids(root, k)]
+        page = all_ids[start:start + 32]
+        fallback = old_index(decoded(read_bytes(root, 'portrait'))) if any(i.startswith('landscape:') for i in page) else {}
+        return {'items': [info(root, i, fallback) for i in page],
+                'nextCursor': start + len(page) if start + len(page) < len(all_ids) else None}
+
+
+REFERENCE = re.compile(r'(?:^|[\s(])(?:~/\.claude/essence/)?(strokes|brushes)/([A-Za-z0-9][A-Za-z0-9_-]{0,119})\.md(?=$|[\s)])', re.M)
+
+
+def linked(root, data):
+    links = {}
+    for match in REFERENCE.finditer(decoded(data)):
+        group, slug = match.groups()
+        kind = 'stroke' if group == 'strokes' else 'brush'
+        key = kind + ':' + slug
+        if key not in links:
+            try:
+                with folder(root, kind) as parent, store.fd_at(parent, slug + '.md', os.O_RDONLY) as fd:
+                    store.private_file(fd, LIMIT[kind])
+            except FileNotFoundError:
+                continue
+            links[key] = None
+            if len(links) == 64:
+                break
+    return list(links)
+
+
+def page_end(data, room):
+    end = min(len(data), room)
+    while end and end < len(data) and data[end] & 0xc0 == 0x80:
+        end -= 1
+    return end
+
+
+def search_page(stream, query, start):
+    result = bytearray()
+    for line in stream:
+        pos = stream.tell() - len(line)
+        if pos + len(line) <= start or query not in decoded(line).casefold():
+            continue
+        offset = max(start - pos, 0)
+        chunk = memoryview(line)[offset:]
+        end = page_end(chunk, PAGE - len(result))
+        result.extend(chunk[:end])
+        if end < len(chunk):
+            return decoded(result), pos + offset + end
+    return decoded(result), None
+
+
+def browse_read(a):
+    identifier = a['id']
+    kind, leaf = split_id(identifier)
+    query = None
+    if 'query' in a:
+        if kind != 'month':
+            invalid()
+        query = text(a['query'], 256).casefold()
+    with reading(a['path']) as root, folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
+        initial = store.private_file(fd, LIMIT[kind])
+        size = initial.st_size
+        def check_snapshot():
+            if os.fstat(fd).st_ctime_ns != initial.st_ctime_ns:
+                store.conflict('This document changed while reading. Open it again.')
+        start = integer(a.get('cursor', 0), 0, size)
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            detail = {}
+            if kind in ('landscape', 'stroke'):
+                data = stream.read()
+                detail['links'] = linked(root, data)
+                if kind == 'landscape':
+                    detail['triggers'], base = landscape_state(root, leaf, data)
+                else:
+                    base = hashed(data)
+                page = data[start:start + PAGE + 1]
+            else:
+                digest = hashlib.sha256()
+                while chunk := stream.read(65536):
+                    digest.update(chunk)
+                base = digest.hexdigest()
+                if kind == 'portrait':
+                    base = edit_base(root, identifier, base)
+                if query is not None:
+                    stream.seek(0)
+                    value, cursor = search_page(stream, query, start)
+                    check_snapshot()
+                    return {'id': identifier, 'text': value, 'baseHash': base, 'nextCursor': cursor}
+                stream.seek(start)
+                page = stream.read(PAGE + 1)
+        check_snapshot()
+        end = page_end(page, PAGE)
+        return {'id': identifier, 'text': decoded(page[:end]), 'baseHash': base, **detail,
+                'nextCursor': start + end if start + end < size else None}
+
+
+def terms(values):
+    if not isinstance(values, list) or len(values) > TERMS:
+        invalid()
+    for term in values:
+        text(term, 80)
+        if any(c in term for c in '\r\n,<>`') or term != term.strip():
+            invalid()
+    return list(dict.fromkeys(values))
+
+
+def set_terms(content, values):
+    line = 'Triggers: ' + ', '.join(terms(values))
+    if match := TRIGGER_LINE.match(content):
+        return content[:match.start(1)] + line + content[match.end(1):]
+    return line + '\n\n' + content
+
+
+def replace_at(parent, leaf, data, expected, db):
+    # Exchange rather than replace: a lock-free editor's inode is never
+    # unlinked. Keep the displaced inode (including later writes to open FDs).
+    if not expected[4] & stat.S_IWUSR:
+        store.unsafe()
+    slot = 'previous-landscape-' + secrets.token_hex(16)
+    store.new_file(db, slot, data)
+    exchanged = False
+    try:
+        with store.fd_at(parent, leaf, os.O_RDONLY) as src, store.fd_at(db, slot, os.O_RDONLY) as dst:
+            copy_policy(src, dst)
+            os.fsync(dst)
+        staged = image(db, slot, LIMIT['landscape'])[1]
+        if image(parent, leaf, LIMIT['landscape'])[1] != expected:
+            store.conflict('Landscape changed before saving. Reopen it.')
+        os.fsync(db)
+        exchange(parent, leaf, db, slot)
+        exchanged = True
+        os.fsync(parent)
+        os.fsync(db)
+        live = image(parent, leaf, LIMIT['landscape'])[1]
+        try:
+            displaced = image(db, slot, LIMIT['landscape'])[1]
+        except (OSError, store.StoreError):
+            # A racing replacement may itself be unreadable or a symlink. It
+            # is not our expected inode; restore the name without opening it.
+            displaced = None
+        if displaced != expected:
+            if live == staged:
+                exchange(parent, leaf, db, slot)
+                os.fsync(parent)
+                os.fsync(db)
+            store.conflict('A concurrent landscape save was retained. Reopen the document.')
+        if live != staged:
+            store.conflict('The landscape changed during publication. Reopen the document.')
+    finally:
+        if not exchanged:
+            os.unlink(slot, dir_fd=db)
+
+
+def browse_create(a):
+    kind = a['kind']
+    if kind not in ('landscape', 'stroke', 'brush') or not isinstance(a['slug'], str):
+        invalid()
+    identifier = kind + ':' + a['slug']
+    _, leaf = split_id(identifier)
+    title = text(a['title'], 128)
+    if any(c in title for c in '\r\n') or (kind != 'landscape' and a.get('triggers')):
+        invalid()
+    template = (TEMPLATES / (kind + '.md')).read_text(encoding='utf8')
+    # Template authoring instructions in the leading HTML comment are not memory.
+    body = re.sub(r'<!--.*?-->\n?', '', template, flags=re.S).lstrip()
+    content = body.replace('~/.claude/essence/', '').replace(': NAME', ': ' + title, 1)
+    if kind == 'landscape':
+        content = set_terms(content, a.get('triggers', []))
+    data = content.encode()
+    with store.open_store(a['path'], exclusive=True) as root:
+        store.require_native(root)
+        try:
+            os.mkdir(FOLDERS[kind], 0o700, dir_fd=root)
+            os.fsync(root)
+        except FileExistsError:
+            pass
+        with folder(root, kind) as fd:
+            # Link a fully written file atomically, without replacing an existing document.
+            tmp = '.essence-new-' + secrets.token_hex(12)
+            store.new_file(fd, tmp, data)
+            try:
+                os.link(tmp, leaf, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+            except FileExistsError:
+                store.conflict('A document with that ID already exists.')
+            finally:
+                os.unlink(tmp, dir_fd=fd)
+            os.fsync(fd)
+            base = landscape_state(root, leaf, data)[1] if kind == 'landscape' else hashed(data)
+    return {'id': identifier, 'baseHash': base}
+
+
+def browse_edit(a):
+    identifier = a['id']
+    kind, leaf = split_id(identifier)
+    if kind not in ('portrait', 'landscape') or ('triggers' in a and kind != 'landscape'):
+        invalid()
+    text(a['baseHash'], 64)
+    if kind == 'portrait':
+        # The journal owns the two-file transition (Markdown and legacy digest).
+        import essence_changes as changes
+        import essence_journal as journal
+        from essence_proposal_schema import InvalidPortrait, MAX_PORTRAIT, section_heads
+        content = text(a['text'], MAX_PORTRAIT)
+        try:
+            section_heads(content)
+        except InvalidPortrait:
+            raise store.StoreError('invalid_request', 'Keep the eleven visible portrait section headings in order.')
+        after = content.encode()
+        checksum = hashed(after)
+        with changes.transaction(a, create=True) as (root, db, identity, _):
+            before, portrait_id = journal.image(root, *journal.FILES['portrait'])
+            if edit_base(root, identifier, hashed(before)) != a['baseHash']:
+                store.conflict('This portrait changed. Open it again before editing.')
+            stamp, stamp_id = journal.image(root, *journal.FILES['digest'])
+            event = {'kind': 'edit', 'transactionId': changes.opaque()}
+            journal.commit(root, db, identity, journal.event_names(db), event, {
+                'portrait': (before, after), 'digest': (stamp, (checksum + '  portrait.md\n').encode())},
+                {'portrait': portrait_id, 'digest': stamp_id})
+            base = edit_base(root, identifier, checksum)
+        return {'id': identifier, 'baseHash': base}
+    with store.open_store(a['path'], exclusive=True) as root:
+        store.require_native(root)
+        with folder(root, kind) as fd:
+            before, expected = image(fd, leaf, LIMIT[kind])
+            if expected is None:
+                store.conflict('This document no longer exists.')
+            if landscape_state(root, leaf, before)[1] != a['baseHash']:
+                store.conflict('This document changed. Open it again before editing.')
+            content = set_terms(decoded(before), a['triggers']) if 'triggers' in a else text(a['text'], LIMIT[kind])
+            after = text(content, LIMIT[kind]).encode()
+            from essence_journal import state
+            with state(root, True) as db:
+                replace_at(fd, leaf, after, expected, db)
+            checksum = landscape_state(root, leaf, after)[1]
+    return {'id': identifier, 'baseHash': checksum}
+
+
+def context_select(a):
+    event = a['event']
+    if event not in ('start', 'resume', 'switch', 'compact', 'input'):
+        invalid()
+    action = a.get('actionLandscape')
+    if action is not None and split_id(action)[0] != 'landscape':
+        invalid()
+    budget = integer(a.get('budgetBytes', 16384), 1, 65536)
+    query = text(a.get('query', ''), 64000, empty=True).casefold()
+    with reading(a['path']) as root:
+        snapshots, selected = {}, []
+        if event == 'input':
+            if not query:
+                return {'items': [], 'omittedIds': []}
+            fallback = old_index(decoded(read_bytes(root, 'portrait')))
+            for i in ids(root, 'landscape'):
+                # Use exactly the bytes whose trigger matched, even for a legacy
+                # harness that does not participate in our directory lock.
+                data = read_bytes(root, i)
+                triggers = landscape_terms(decoded(data), i.partition(':')[2], fallback)
+                if any(w.casefold() in query for w in triggers if w):
+                    if len(selected) < 16:
+                        snapshots[i] = data
+                    selected.append(i)
+                    if len(selected) == 80:
+                        break
+        else:
+            portrait = read_bytes(root, 'portrait')
+            snapshots['portrait'] = portrait_section(decoded(portrait), 0).encode()
+            selected = ['portrait'] + ([action] if action else [])
+        items, omitted = [], []
+        for n, i in enumerate(selected[:16]):
+            if budget <= 0:
+                omitted.append(i)
+                continue
+            try:
+                data = snapshots[i] if i in snapshots else read_bytes(root, i)
+                whole_size = len(portrait) if i == 'portrait' else len(data)
+            except FileNotFoundError:
+                omitted.append(i)
+                continue
+            share = max(1, budget // (min(len(selected), 16) - n))
+            end = page_end(data, share)
+            items.append({'id': i, 'text': decoded(data[:end]), 'omitted': end < whole_size})
+            budget -= end
+        return {'items': items, 'omittedIds': omitted + selected[16:80]}
+
+
+SEARCH_HEADING = re.compile(r' {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\Z')
+SEARCH_FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(.*)\Z')
+
+
+def matching_lines(root, term):
+    for kind in ('portrait', 'landscape', 'month'):
+        for identifier in sorted(ids(root, kind)):
+            _, leaf = split_id(identifier)
+            file = f'{FOLDERS[kind]}/{leaf}' if FOLDERS[kind] else leaf
+            section, section_line, fence = None, None, None
+            with folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
+                initial = store.private_file(fd, LIMIT[kind])
+                with os.fdopen(fd, 'rb', closefd=False) as stream:
+                    count = 0
+                    for number, raw in enumerate(stream, 1):
+                        count += len(raw)
+                        if count > LIMIT[kind]:
+                            store.conflict('This document changed while searching.')
+                        line = decoded(raw).rstrip('\r\n')
+                        marker = SEARCH_FENCE.fullmatch(line)
+                        if marker:
+                            if fence is None:
+                                fence = marker[1]
+                            elif marker[1].startswith(fence) and not marker[2].strip():
+                                fence = None
+                        elif fence is None and (heading := SEARCH_HEADING.fullmatch(line)):
+                            section, section_line = heading[1][:160], number
+                        if match := term.search(line):
+                            start = max(0, match.start() - (240 - len(match[0])) // 2)
+                            end = min(len(line), start + 240)
+                            if os.fstat(fd).st_ctime_ns != initial.st_ctime_ns:
+                                store.conflict('This document changed while searching.')
+                            yield {'id': identifier, 'file': file, 'line': number, 'section': section,
+                                   'sectionLine': section_line, 'quote': line[start:end],
+                                   'truncated': start > 0 or end < len(line)}
+                if os.fstat(fd).st_ctime_ns != initial.st_ctime_ns:
+                    store.conflict('This document changed while searching.')
+
+
+def browse_search(a):
+    query = text(a['query'], 160).strip()
+    if '\n' in query or '\r' in query:
+        invalid()
+    # Hyphens and underscores are part of names/IDs. No query is a pattern.
+    left = r'(?<![\w-])' if re.match(r'[\w-]', query[0]) else ''
+    right = r'(?![\w-])' if re.match(r'[\w-]', query[-1]) else ''
+    term = re.compile(left + re.escape(query) + right, re.I)
+    cursor = integer(a.get('cursor', 0), 0, 2**53 - 1)
+
+    with reading(a['path']) as root:
+        matches = matching_lines(root, term)
+        try:
+            page = list(islice(matches, cursor, cursor + 13))
+        finally:
+            matches.close()
+    return {'items': page[:12], 'nextCursor': cursor + 12 if len(page) > 12 else None,
+            'status': 'matches' if page else 'end' if cursor else 'no_match'}
+
+
+OPERATIONS = {'browse.list': browse_list, 'browse.read': browse_read, 'browse.create': browse_create,
+              'browse.edit': browse_edit, 'browse.triggers': browse_edit, 'browse.search': browse_search,
+              'context.select': context_select}
+REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.create': {'path', 'kind', 'slug', 'title'},
+            'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
+            'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}}
+OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query'}, 'browse.create': {'triggers'},
+            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes'}}
