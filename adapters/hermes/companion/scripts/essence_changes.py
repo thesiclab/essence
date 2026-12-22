@@ -3,14 +3,13 @@ from contextlib import contextmanager, nullcontext
 import datetime
 import json
 import os
-import stat
 import uuid
 
 import essence_journal as journal
 import essence_learning as learning
 import essence_proposal as proposal
 import essence_proposal_schema as schema
-from essence_store import StoreError, fd_at, open_store, require_native, unsafe
+from essence_store import StoreError, fd_at, mkdir_at, open_store, require_native, unsafe
 
 INBOX = 'synthesis-inbox.md'
 
@@ -144,8 +143,8 @@ def write_inbox(root, suggestions, known):
     if lines:
         with fd_at(root, INBOX, os.O_RDWR | os.O_APPEND | os.O_CREAT) as fd:
             st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid() or st.st_mode & 0o022:
-                unsafe()
+            if st.st_mode & 0o7777 != 0o600:
+                os.fchmod(fd, 0o600)
             data = ''.join(lines).encode()
             if st.st_size and os.pread(fd, 1, st.st_size - 1) != b'\n':
                 data = b'\n' + data
@@ -262,7 +261,7 @@ def decide(args, kind):
                     expected[document] = snapshot.identities.get(document)
             if outcome.created:
                 try:
-                    os.mkdir(journal.LANDSCAPES, 0o700, dir_fd=root)
+                    mkdir_at(root, journal.LANDSCAPES)
                     os.fsync(root)
                 except FileExistsError:
                     pass

@@ -111,7 +111,7 @@ class Snapshot(schema.Snapshot):
             return self.text[lo:hi]
         return self.landscapes[document[10:]]
 
-    def payload(self, messages):
+    def payload(self, messages, include_target_text=True):
         items = []
         for document, section in self.targets:
             item = {'documentId': document}
@@ -119,7 +119,7 @@ class Snapshot(schema.Snapshot):
                 item['sectionId'] = section
             if document == NEW:
                 item['existing'] = self.existing
-            else:
+            elif include_target_text:
                 item['text'] = self.target_text(document, section)
             items.append(item)
         self.bind(digest(encoded(compact([self.context, SYSTEM, messages, items])))[:32])
@@ -146,7 +146,11 @@ def checked_edits(edits, targets, request_hash):
         ops = [k for k in OPS if k in edit]
         require(len(ops) == 1)
         op, document = ops[0], edit.get('documentId')
-        fields(edit, ('documentId', 'baseHash', 'reason', op) + (('sectionId',) if document == 'portrait' else ()))
+        fields(edit, ('documentId', 'baseHash', 'reason', op) + (('sectionId',) if document == 'portrait' else ()),
+               ('heading',) if document != 'portrait' and op == 'append' else ())
+        if 'heading' in edit:
+            line(edit['heading'], 768)
+            require(ATX.fullmatch(edit['heading']) is not None)
         target = hashes.get(edit['baseHash']) if isinstance(edit['baseHash'], str) else None
         require(target is not None and target == (document, edit.get('sectionId')))
         schema.prose(edit['reason'], 192)
@@ -189,6 +193,35 @@ def parse_output(raw, snapshot):
     require(type(obj['schemaVersion']) is int and obj['schemaVersion'] == VERSION)
     return (checked_edits(obj['edits'], snapshot.targets, snapshot.request_hash),
             checked_suggestions(obj.get('suggestions', [])))
+
+
+ATX = re.compile(r'(#{1,6})[ \t]+\S.*')
+FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(.*)')
+
+
+def heading_bounds(text, heading):
+    """Locate one literal ATX heading outside fenced code, including its subsections."""
+    matches, headings, fence, offset = [], [], None, 0
+    for raw in text.splitlines(keepends=True):
+        line = raw.rstrip('\r\n')
+        marker = FENCE.fullmatch(line)
+        if fence:
+            if (marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
+                    and not marker[2].strip()):
+                fence = None
+        elif marker:
+            fence = marker[1]
+        elif match := ATX.fullmatch(line.rstrip()):
+            if line == heading:
+                matches.append(len(headings))
+            headings.append((offset, offset + len(raw), len(match[1])))
+        offset += len(raw)
+    if len(matches) != 1:
+        raise Refused('landscape-heading-missing-or-ambiguous')
+    index = matches[0]
+    start, _, level = headings[index]
+    end = next((offset for offset, _, depth in headings[index + 1:] if depth <= level), len(text))
+    return start, end
 
 
 def bullet(edit):
@@ -254,6 +287,8 @@ def render(snapshot, edits, known):
     """Apply edits in order. A missing or repeated old text skips that edit; any guard refuses the run."""
     texts = {'portrait': snapshot.text, **{'landscape:' + k: v for k, v in snapshot.landscapes.items()}}
     current = dict(texts)
+    additions = {}
+    replaced = set()
     applied, skipped, created = [], [], None
     for index, edit in enumerate(edits):
         document = edit['documentId']
@@ -270,8 +305,12 @@ def render(snapshot, edits, known):
         lo, hi = 0, len(text)
         if document == 'portrait':
             lo, hi = schema.bounds(text, portrait_heads(text), edit['sectionId'])
+        elif 'heading' in edit:
+            lo, hi = heading_bounds(text, edit['heading'])
         if 'append' in edit:
-            text = append_line(text, lo, hi, bullet(edit) + edit['append'])
+            addition = bullet(edit) + edit['append']
+            text = append_line(text, lo, hi, addition)
+            additions.setdefault(document, []).append(addition)
         else:
             old, new = edit['replace']['old'], edit['replace']['new']
             pos = text.find(old, lo, hi)
@@ -279,14 +318,15 @@ def render(snapshot, edits, known):
                 skipped.append({'index': index, 'reason': 'old text not found' if pos < 0 else 'old text found more than once'})
                 continue
             text = text[:pos] + new + text[pos + len(old):]
+            replaced.add(document)
         current[document] = text
         applied.append(edit)
     changes = {d: (texts.get(d), t) for d, t in current.items() if t != texts.get(d)}
-    check(snapshot, changes, created, known)
+    check(snapshot, changes, created, known, additions, replaced)
     return Outcome(changes, applied if changes else [], skipped, created)
 
 
-def check(snapshot, changes, created, known):
+def check(snapshot, changes, created, known, additions, replaced):
     if 'portrait' in changes:
         before, after = changes['portrait']
         heads = portrait_heads(after)
@@ -307,7 +347,12 @@ def check(snapshot, changes, created, known):
     kinds = set()
     for document, (before, after) in changes.items():
         kind = 'portrait' if document == 'portrait' else 'landscape'
-        kinds.update(f['kind'] for f in schema._scan.scan(before or '', after, kind, known))
+        if document in additions and document not in replaced and before is not None:
+            # Exact inserted lines need no diff; unchanged repeated text can make a full diff quadratic.
+            findings = schema._scan.scan('', '\n'.join(additions[document]), kind, known)
+        else:
+            findings = schema._scan.scan(before or '', after, kind, known)
+        kinds.update(f['kind'] for f in findings)
     if kinds:
         raise Refused('scan: added text looks planted (' + ', '.join(sorted(kinds)) + ')')
 
@@ -341,5 +386,7 @@ def review(edits, reverse=False):
                 'before': after if reverse else before, 'after': before if reverse else after}
         if 'sectionId' in edit:
             item['sectionId'] = edit['sectionId']
+        elif 'heading' in edit:
+            item['sectionId'] = edit['heading']
         out.append(item)
     return out

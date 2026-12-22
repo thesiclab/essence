@@ -138,11 +138,16 @@ def validated_v2(fd, args):
 
 def prepare(args):
     with errors():
-        schema.fields(args, (*COMMON, 'messages'), OPTIONAL)
+        schema.fields(args, (*COMMON, 'messages'), (*OPTIONAL, 'includeTargetText'))
         schema.check_messages(args['messages'])
         targets = selected(args)
+        compact = 'includeTargetText' in args
+        if compact:
+            schema.require(args['includeTargetText'] is False and version(args) == learning.VERSION
+                           and len(targets) == 1 and targets[0][0] not in ('portrait', learning.NEW))
         with open_store(args['path'], exclusive=False) as fd:
-            return base(fd, args, targets).payload(args['messages'])
+            snapshot = base(fd, args, targets)
+            return snapshot.payload(args['messages'], False) if compact else snapshot.payload(args['messages'])
 
 
 def validate(args):
@@ -159,4 +164,4 @@ def validate(args):
 
 OPERATIONS = {'proposal.prepare': prepare, 'proposal.validate': validate}
 # Grammar 2 adds landscapes and surgical edits; requests without schemaVersion 2 keep grammar 1.
-CAPABILITIES = {'synthesis': 2}
+CAPABILITIES = {'synthesis': 2, 'landscapeAppend': 1}

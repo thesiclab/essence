@@ -37,6 +37,7 @@ import fcntl
 import glob
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -211,7 +212,15 @@ def ensure_compat(pattern, dir_, month_file, dry):
 
 
 def _lock(dir_):
-    fd = os.open(os.path.join(dir_, ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    fd = os.open(os.path.join(dir_, ".lock"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+            raise Refused(".lock is not a private regular file")
+        os.fchmod(fd, 0o600)
+    except BaseException:
+        os.close(fd)
+        raise
     end = time.monotonic() + LOCK_WAIT_S
     while True:
         try:
@@ -224,14 +233,14 @@ def _lock(dir_):
             time.sleep(0.2)
 
 
-def _write_new(path, text, mode):
+def _write_new(path, text):
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".rotate-")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.chmod(tmp, mode)
         if os.path.lexists(path):
             raise Refused(f"{os.path.basename(path)} appeared during the rotation")
         os.rename(tmp, path)
@@ -252,11 +261,24 @@ def init(dir_, now):
     """Start an empty sketchbook: <dir>/YYYY-MM.md and current.md. Never touches an existing one."""
     if os.path.lexists(os.path.join(dir_, "current.md")):
         return "kept"
-    os.makedirs(dir_, mode=0o700, exist_ok=True)
+    old_umask = os.umask(0o077)
+    try:
+        os.makedirs(dir_, mode=0o700)
+    except FileExistsError:
+        if not os.path.isdir(dir_):
+            raise
+    else:
+        fd = os.open(dir_, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fchmod(fd, 0o700)
+        finally:
+            os.close(fd)
+    finally:
+        os.umask(old_umask)
     name = f"{now:%Y-%m}.md"
     path = os.path.join(dir_, name)
     if not os.path.exists(path):
-        _write_new(path, empty_month(name[:-3], now), 0o600)
+        _write_new(path, empty_month(name[:-3], now))
     _repoint(dir_, name)
     return "made"
 
@@ -281,6 +303,7 @@ def size_check(dir_, dry, limit=None):
         if line:
             fd, tmp = tempfile.mkstemp(dir=dir_, prefix=".size-")
             with os.fdopen(fd, "w") as f:
+                os.fchmod(f.fileno(), 0o600)
                 f.write(line + "\n")
             os.replace(tmp, warn)
         elif os.path.exists(warn):
@@ -321,7 +344,7 @@ def rotate(dir_, now, dry=False, early=False, compat=None, scope="work", say=pri
                 raw = f.read()
             lines = raw.decode("utf-8", errors="replace").splitlines()
             text, n = open_items_page(lines, now, old_name, new_name[:-3], scope)
-            _write_new(new_path, text, os.stat(old_real).st_mode & 0o777)
+            _write_new(new_path, text)
             _repoint(dir_, new_name)
             late = os.path.getsize(old_real) - len(raw)
             if late > 0:

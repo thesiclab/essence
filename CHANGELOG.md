@@ -4,8 +4,13 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-22
+
 ### Added
 
+- Essence for Hermes (`adapters/hermes`): a native memory provider for Hermes 1.0.5 to 1.0.8 with recall, the `essence_read`, `essence_note`, `essence_identity` and `essence_learned` tools, learning of at most one fact quoted from the user's own words per turn, and a typed `/essence approve <id>` or `/essence reject <id>` for suggested facts. It bundles this release's companion (#72).
+- `context.select` takes an optional `sketchBytes` on start, resume, switch and compact and returns the newest month's last whole lines (`recentSketches: 1`) (#32).
+- `landscapeAppend: 1`: a grammar 2 append to an existing landscape can name a unique heading and goes at the end of that section. `proposal.prepare` accepts `includeTargetText: false` for a single landscape target (#51).
 - `browse.search` (`localSearch: 1`): exact words, names or IDs across the portrait, landscapes and sketchbook. Each hit gives the file, heading, line number and the matching line, up to 240 characters. Matches that disagree are all returned. Pages of 12 with `nextCursor`.
 - `learning.recordHostReceipt` and `learning.hostReceipts`: a host that writes an explicit note to its own memory records the message range and outcome, never the text, so it can show where the note came from. Pages of 8.
 
