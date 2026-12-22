@@ -47,6 +47,10 @@ jobs:
         include:
           - hermes: "1.0.5"
             ref: e84079c39520fd83a678a41cbeaab2c01dc4c114 # v1.0.5
+          - hermes: "1.0.7"
+            ref: 364f6582025d4c9c85690e1030924699f175b02d # v1.0.7
+          - hermes: "1.0.8"
+            ref: a6a705983d77be85fa50121eb5f7768f4f6c321d # v1.0.8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -9,8 +9,9 @@ from threading import Lock
 
 from agent.memory_provider import MemoryProvider
 
-from .learning import (Receipt, active_model_route, explicit_text, extract_turn, save_explicit, synthesize,
+from .learning import (Receipt, active_model_route, decide, explicit_text, extract_turn, save_explicit, synthesize,
                        used_memory_tool)
+from .provenance import learned, sources
 from .store import (CORE_BUDGET, KINDS, LEARNED_BUDGET, SKETCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection,
                     text_only, utf8_prefix)
 
@@ -23,6 +24,13 @@ _TOOLS = {
         "choosing one. Use nextCursor to continue. For conversations, use Hermes session_search.",
         {"id": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
          "cursor": {"type": "integer", "minimum": 0}, "query": {"type": "string"}}, [],
+    ),
+    "essence_learned": (
+        "Show what Essence learned and why. Lists saved or proposed edits with their exact change, reason and "
+        "original Hermes session link and message range when available. Use native=true for explicit remember "
+        "receipts in Hermes MEMORY.md, or proposalId to inspect one Essence edit.",
+        {"proposalId": {"type": "string"}, "native": {"type": "boolean"},
+         "offset": {"type": "integer", "minimum": 0}}, [],
     ),
     "essence_note": (
         "Append one plain-prose note to this month's private Essence sketchbook.",
@@ -60,6 +68,7 @@ class Essence(MemoryProvider):
 
     def initialize(self, session_id, *, hermes_home, **_):
         home = Path(hermes_home).resolve()
+        self.home = home
         self.profile = home.name
         self.store = Store(home, self._companion, self._scope)
 
@@ -151,6 +160,13 @@ class Essence(MemoryProvider):
             if (text := explicit_text(turn)) is not None:
                 # The agent already used Hermes's memory tool for this ask. Never write it twice.
                 receipt = Receipt("nothing_to_learn", "saved_by_hermes") if handled else save_explicit(memory, text)
+                if receipt.outcome in ("saved", "proposed"):
+                    try:
+                        self.store.call("learning.recordHostReceipt", source=turn.source(self.profile),
+                                        outcome=receipt.outcome)
+                    except EssenceError:
+                        # The host write already happened. Never retry it on a provenance failure.
+                        receipt = Receipt(receipt.outcome, "source_receipt_unavailable", "learning.recordHostReceipt")
             elif route is None:
                 # MoA and agent-as-provider runtimes cannot serve a tool-free side request.
                 receipt = Receipt("refused", "route_unavailable")
@@ -173,6 +189,25 @@ class Essence(MemoryProvider):
         with self._lock:
             self._generation += 1
 
+    def command(self, raw_args):
+        """``/essence approve <id>`` or ``/essence reject <id>``, typed by the person, never a model tool."""
+        words = raw_args.split()
+        if len(words) != 2 or words[0] not in ("approve", "reject"):
+            return ("Usage: /essence approve <id> or /essence reject <id>. "
+                    "Ask your agent what Essence learned to see the ids.")
+        if not hasattr(self, "store"):
+            from hermes_constants import get_hermes_home
+
+            self.initialize("", hermes_home=get_hermes_home())
+        try:
+            result = decide(self.store, self.profile, words[1], words[0])
+        except EssenceError as exc:
+            return f"Essence could not {words[0]} {words[1]}: {exc}"
+        if result["status"] == "approved":
+            self.changed()
+            return f"Approved {words[1]}. It is in the portrait now."
+        return f"Rejected {words[1]}. The portrait is unchanged."
+
     def get_tool_schemas(self):
         return [{"name": name, "description": description, "parameters": {
             "type": "object", "properties": properties, "required": required, "additionalProperties": False,
@@ -188,6 +223,9 @@ class Essence(MemoryProvider):
                     result = self.store.call("browse.search", cursor=cursor, query=args["query"])
                 else:
                     result = self.store.list(args.get("kind"), cursor)
+            elif tool_name == "essence_learned":
+                with sources(self.home) as locate:
+                    result = learned(self.store, self.profile, args, locate)
             elif tool_name == "essence_note":
                 result = self.store.call("sketch.append", text=args.get("text"))
                 self.changed()
@@ -247,10 +285,13 @@ def register(ctx):
         from agent.plugin_llm import PluginLlm
 
         llm = PluginLlm(plugin_id="essence")
-    ctx.register_memory_provider(Essence(settings, hosted=hosted, llm=llm))
+    provider = Essence(settings, hosted=hosted, llm=llm)
+    ctx.register_memory_provider(provider)
     if not hosted:
         ctx.register_hook("pre_llm_call", _remember)
         ctx.register_hook("post_compaction", _refresh)
+        ctx.register_command("essence", provider.command, description="Approve or reject what Essence learned",
+                             args_hint="approve|reject <id>")
         if settings.get("learning", True):
             ctx.register_hook("post_llm_call", _capture)
             ctx.register_hook("on_session_end", _settle)

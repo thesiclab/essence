@@ -1,4 +1,5 @@
 import importlib.util
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import sys
@@ -241,6 +242,12 @@ class NativeEssence(unittest.TestCase):
         with patch.dict(sys.modules, {"tools.memory_tool": SimpleNamespace(memory_tool=native_tool)}):
             receipt = plugin.learn(turn, None, memory)
         self.assertEqual((receipt.outcome, receipt.reason), ("proposed", "native_memory_review"))
+        native = self.tool(plugin, "essence_learned", native=True)["items"]
+        self.assertEqual(native[0]["outcome"], "proposed")
+        self.assertEqual(native[0]["source"]["firstRow"], 1)
+        self.assertNotIn(text, json.dumps(native))
+        receipt_file = Path(plugin.store.path) / ".essence-host-memory-receipts.jsonl"
+        self.assertNotIn("Orchard ID", receipt_file.read_text())
         self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
 
     def test_remember_already_saved_by_the_agent_is_not_written_twice(self):
@@ -293,9 +300,92 @@ class NativeEssence(unittest.TestCase):
     def test_register_works_with_hermes_memory_collector(self):
         from plugins.memory import _ProviderCollector
 
-        collector = _ProviderCollector("essence")
+        collector, commands = _ProviderCollector("essence"), {}
         with patch("hermes_cli.config.load_config_readonly", return_value={}), \
-                patch.object(_ProviderCollector, "register_hook", lambda *_, **__: None):
+                patch.object(_ProviderCollector, "register_hook", lambda *_, **__: None), \
+                patch.object(_ProviderCollector, "register_command", create=True,
+                             new=lambda _, name, handler, **__: commands.setdefault(name, handler)):
             essence.register(collector)
         self.assertIsInstance(collector.provider, essence.Essence)
         self.assertEqual(collector.provider._llm._plugin_id, "essence")
+        self.assertEqual(commands, {"essence": collector.provider.command})
+        self.assertNotIn("essence", [schema["name"] for schema in collector.provider.get_tool_schemas()])
+
+    def suggest(self, plugin, text, first=1):
+        turn = Turn("s1", first, first + 1, [{"role": "user", "text": text}])
+        route = ModelRoute("test", "test", lambda _: {"fact": {"category": "project", "kind": "change", "span": text}})
+        receipt = plugin.learn(turn, route)
+        self.assertEqual(receipt.outcome, "proposed")
+        return receipt.proposal
+
+    def test_typed_approve_applies_a_suggested_fact(self):
+        plugin = self.agent("atlas")
+        text = "The orchard app ships on Friday."
+        proposal = self.suggest(plugin, text)
+        self.assertNotIn(text, plugin.store.read("portrait")["text"])
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertIn(f"- {text}", plugin.store.read("portrait")["text"])
+        self.assertIn(text, plugin.remember("next-session", "", is_first_turn=True))
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertEqual(plugin.store.read("portrait")["text"].count(text), 1)
+
+    def test_typed_reject_keeps_the_portrait(self):
+        plugin = self.agent("atlas")
+        original = plugin.store.read("portrait")["text"]
+        text = "The orchard app ships on Friday."
+        proposal = self.suggest(plugin, text)
+        self.assertIn("Rejected", plugin.command(f"reject {proposal}"))
+        self.assertEqual(plugin.store.read("portrait")["text"], original)
+        self.assertEqual(self.tool(plugin, "essence_learned", proposalId=proposal)["outcome"], "refused")
+        self.assertIn("Usage", plugin.command("approve"))
+        # The person can change their mind: a later approve applies the same line once.
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertEqual(plugin.store.read("portrait")["text"].count(text), 1)
+
+    def test_approve_after_the_portrait_changed_keeps_both_edits(self):
+        plugin = self.agent("atlas")
+        first, second = "The orchard app ships on Friday.", "The pear API needs a token."
+        one, two = self.suggest(plugin, first), self.suggest(plugin, second, first=3)
+        self.assertIn("Approved", plugin.command(f"approve {one}"))
+        self.set_identity(plugin, "I am Atlas.")
+        self.assertIn("Approved", plugin.command(f"approve {two}"))
+        portrait = plugin.store.read("portrait")["text"]
+        self.assertEqual((portrait.count(first), portrait.count(second)), (1, 1))
+        self.assertIn("I am Atlas.", portrait)
+        self.assertEqual(self.tool(plugin, "essence_learned")["items"][0]["outcome"], "saved")
+        self.assertIn("Approved", plugin.command(f"approve {two}"))
+        self.assertEqual(plugin.store.read("portrait")["text"].count(second), 1)
+
+    def test_learning_view_keeps_the_diff_when_its_source_goes_away(self):
+        plugin = self.agent("atlas")
+        text = "I prefer short routine updates."
+        turn = Turn("s1", 3, 7, [{"role": "user", "text": text}])
+        route = ModelRoute("test", "test", lambda _: {
+            "fact": {"category": "preference", "kind": "change", "span": text}})
+        receipt = plugin.learn(turn, route)
+        home = self.root / "atlas"
+        rows = {3: "s1", 7: "s1"}
+
+        @contextmanager
+        def reader(target, **_):
+            self.assertEqual(target, home)
+            def lookup(row):
+                return SimpleNamespace(session_id=rows[row]) if row in rows else None
+            yield SimpleNamespace(ready=lambda: None, messages=SimpleNamespace(message_storage_state=lookup))
+
+        fake_modules = {
+            "persistence_assembly": SimpleNamespace(open_persistence_reader=reader),
+            "tools.session_search_tool": SimpleNamespace(_session_link=lambda session: f"@session:atlas/{session}"),
+        }
+        with patch("hermes_constants.get_hermes_home", return_value=home), patch.dict(sys.modules, fake_modules):
+            entry = self.tool(plugin, "essence_learned")["items"][0]
+            self.assertEqual(entry["outcome"], "saved")
+            self.assertEqual(entry["changes"][0]["after"], f"- {text}")
+            self.assertTrue(entry["changes"][0]["reason"].startswith("Confirmed change:"))
+            self.assertEqual(entry["source"]["link"], "@session:atlas/s1")
+            self.assertEqual(entry["source"]["session_search"]["around_message_id"], 3)
+            self.assertEqual(entry["source"]["end"]["around_message_id"], 7)
+            del rows[7]
+            missing = self.tool(plugin, "essence_learned", proposalId=receipt.proposal)
+        self.assertEqual(missing["source"], {"status": "missing", "firstRow": 3, "lastRow": 7})
+        self.assertEqual(missing["changes"], entry["changes"])

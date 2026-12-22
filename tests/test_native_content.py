@@ -34,6 +34,17 @@ class NativeContent(unittest.TestCase):
     def landscape(self, slug, trigger):
         return self.ok('browse.create', kind='landscape', slug=slug, title=slug.title(), triggers=[trigger])
 
+    def test_host_receipt_is_scoped_and_deduplicated_without_text(self):
+        source = dict(profileId='profile-a', sessionId='session-a', branchId='branch-a',
+                      firstId='31', lastId='32', start=31, end=32)
+        for _ in range(2):
+            self.ok('learning.recordHostReceipt', source=source, outcome='saved')
+        self.assertEqual(self.ok('learning.hostReceipts', profileId='profile-a')['items'],
+                         [{'source': source, 'outcome': 'saved'}])
+        self.assertEqual(self.ok('learning.hostReceipts', profileId='profile-b')['items'], [])
+        error = self.request('learning.recordHostReceipt', source=source, outcome='saved', text='Conversation')
+        self.assertEqual(error['error']['code'], 'invalid_request')
+
     def test_search_keeps_disagreeing_exact_quotes_and_source_pointers(self):
         orchard = self.landscape('orchard', 'fruit')
         landscape = self.ok('browse.read', id=orchard['id'])
