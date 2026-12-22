@@ -16,7 +16,10 @@ KINDS = ("portrait", "landscape", "stroke", "brush", "month")
 
 
 class EssenceError(RuntimeError):
-    pass
+    def __init__(self, message, operation=None, code="companion_unavailable"):
+        super().__init__(message)
+        self.operation = operation
+        self.code = code
 
 
 class Store:
@@ -54,12 +57,17 @@ class Store:
             )
             response = json.loads(result.stdout)
         except (OSError, ValueError, subprocess.SubprocessError):
-            raise EssenceError("The local Essence companion did not respond.") from None
-        if response.get("v") != 1 or response.get("id") != op:
-            raise EssenceError("Unexpected Essence protocol response.")
-        if not response["ok"]:
-            raise EssenceError(response["error"]["message"])
-        return response["result"]
+            raise EssenceError("The local Essence companion did not respond.", op) from None
+        if isinstance(response, dict) and response.get("v") == 1 and response.get("id") == op:
+            if response.get("ok") is True and "result" in response:
+                return response["result"]
+            error = response.get("error")
+            if response.get("ok") is False and isinstance(error, dict):
+                code = error.get("code")
+                if code in ("conflict", "refused", "invalid_request", "unsafe_store", "unavailable",
+                            "not_store", "unsupported_format"):
+                    raise EssenceError(error.get("message", "Essence refused the request."), op, code)
+        raise EssenceError("Unexpected Essence protocol response.", op, "invalid_protocol")
 
     def list(self, kind=None, cursor=0):
         return self.call("browse.list", cursor=cursor, **({"kind": kind} if kind else {}))

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import json
 
-from .store import text_only
+from .store import EssenceError, text_only
 
 SECTIONS = ("communication", "trust", "active-context", "lessons", "edges", "episodes",
             "voice", "decisions", "context-history", "landscapes")
@@ -102,14 +102,41 @@ def active_model_route(agent):
     return ModelRoute(provider, model, ask)
 
 
+@dataclass(frozen=True)
+class Receipt:
+    outcome: str
+    reason: str
+    operation: str = "-"
+    proposal: str | None = None
+
+
+def settle_proposal(store, proposal):
+    review = store.call("proposal.review", proposalId=proposal)
+    if not review["changes"]:
+        return Receipt("proposed", "suggestions", proposal=proposal)
+    result = store.call("proposal.approve", proposalId=proposal)
+    if result["status"] == "approved":
+        return Receipt("saved", "applied", proposal=proposal)
+    return Receipt("failed", "invalid_protocol", "proposal.approve", proposal)
+
+
 def synthesize(store, profile, turn, route):
+    try:
+        return _synthesize(store, profile, turn, route)
+    except EssenceError as exc:
+        if exc.code == "invalid_request" and exc.operation == "proposal.record":
+            return Receipt("failed", "invalid_output", exc.operation)
+        outcome = "refused" if exc.code in ("refused", "conflict", "unsafe_store", "invalid_request") else "failed"
+        return Receipt(outcome, exc.code, exc.operation or "-")
+
+
+def _synthesize(store, profile, turn, route):
     source = turn.source(profile)
     past = store.call("proposal.status", source=source)
     if past["status"] == "pending":
-        store.call("proposal.approve", proposalId=past["proposalId"])
-        return True
+        return settle_proposal(store, past["proposalId"])
     if past["status"] != "unseen":
-        return False
+        return Receipt("refused", "already_processed" if past["status"] == "approved" else "source_conflict")
     query = "\n".join(msg["text"] for msg in turn.messages)
     selected = store.select("input", 16_384, query=query)
     targets = [{"documentId": "portrait", "sectionId": section} for section in SECTIONS]
@@ -125,26 +152,35 @@ def synthesize(store, profile, turn, route):
         '"reason":"The user stated their preference.","append":"Keep routine updates short."}. '
         'Do not include a bullet in a plain-prose append. Never invent a target that is absent from the request.'
     )
-    if not (output := route.ask(system, proposal["prompt"])):
-        return False
+    try:
+        output = route.ask(system, proposal["prompt"])
+    except Exception:
+        return Receipt("failed", "model_transport")
+    if not output:
+        return Receipt("failed", "invalid_output")
     # The source and target hashes are request metadata, not facts for the model to generate.
     # Fill them from the prepared snapshot; the companion still validates every proposed edit.
     try:
         response = json.loads(output)
     except ValueError:
         response = None
-    if isinstance(response, dict) and response.get("schemaVersion") == 2:
-        request = json.loads(proposal["prompt"])
-        hashes = {(item["documentId"], item.get("sectionId")): item["baseHash"] for item in request["targets"]}
-        response["requestHash"] = request["requestHash"]
-        for edit in response["edits"] if isinstance(response.get("edits"), list) else ():
-            if isinstance(edit, dict):
-                key = (edit.get("documentId"), edit.get("sectionId"))
-                if all(isinstance(part, str) or part is None for part in key) and key in hashes:
-                    edit["baseHash"] = hashes[key]
-        output = json.dumps(response, ensure_ascii=False)
+    if (not isinstance(response, dict) or response.get("schemaVersion") != 2
+            or not isinstance(response.get("edits"), list)
+            or not isinstance(response.get("suggestions", []), list)):
+        return Receipt("failed", "invalid_output")
+    request = json.loads(proposal["prompt"])
+    hashes = {(item["documentId"], item.get("sectionId")): item["baseHash"] for item in request["targets"]}
+    response["requestHash"] = request["requestHash"]
+    for edit in response["edits"]:
+        if isinstance(edit, dict):
+            key = (edit.get("documentId"), edit.get("sectionId"))
+            if all(isinstance(part, str) or part is None for part in key) and key in hashes:
+                edit["baseHash"] = hashes[key]
+    output = json.dumps(response, ensure_ascii=False)
+    if not response["edits"] and not response.get("suggestions"):
+        store.call("proposal.validate", snapshotId=proposal["snapshotId"], output=output, **base)
+        return Receipt("nothing_to_learn", "no_candidate")
     result = store.call("proposal.record", snapshotId=proposal["snapshotId"], output=output, **base)
     if result["status"] == "pending":
-        store.call("proposal.approve", proposalId=result["proposalId"])
-        return True
-    return False
+        return settle_proposal(store, result["proposalId"])
+    return Receipt("refused", "source_conflict")

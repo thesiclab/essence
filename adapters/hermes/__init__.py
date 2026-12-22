@@ -8,7 +8,7 @@ from threading import Lock
 
 from agent.memory_provider import MemoryProvider
 
-from .learning import active_model_route, extract_turn, synthesize
+from .learning import Receipt, active_model_route, extract_turn, synthesize
 from .store import CORE_BUDGET, KINDS, SKETCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection, text_only, utf8_prefix
 
 log = logging.getLogger(__name__)
@@ -114,9 +114,9 @@ class Essence(MemoryProvider):
         if not self._learning or is_unattended_turn(agent):
             return
         turn = extract_turn(session_id, user_message, assistant_response, conversation_history, user_originated_turn_view)
-        if turn is not None and (route := active_model_route(agent)) is not None:
+        if turn is not None:
             with self._lock:
-                self._pending[session_id] = (turn_id, turn, route)
+                self._pending[session_id] = (turn_id, turn, active_model_route(agent))
 
     def settle(self, session_id, turn_id, completed=False, failed=False, interrupted=False, **_):
         with self._lock:
@@ -125,6 +125,7 @@ class Essence(MemoryProvider):
                 return
             del self._pending[session_id]
             if not completed or failed or interrupted:
+                self.report_learning(pending[1], Receipt("refused", "unsettled_turn"))
                 return
             if self._executor is None:
                 from agent.daemon_pool import DaemonThreadPoolExecutor
@@ -134,11 +135,19 @@ class Essence(MemoryProvider):
 
     def learn(self, turn, route):
         try:
-            if synthesize(self.store, self.profile, turn, route):
-                self.changed()
-        except Exception as exc:
-            # Provider diagnostics may include chat data or transport credentials.
-            log.warning("Essence learning did not complete (%s).", type(exc).__name__)
+            receipt = synthesize(self.store, self.profile, turn, route) if route else Receipt("failed", "route_unavailable")
+        except Exception:
+            # Exception text, including transport diagnostics, can contain chat or credentials.
+            receipt = Receipt("failed", "internal")
+        if receipt.outcome == "saved":
+            self.changed()
+        self.report_learning(turn, receipt)
+        return receipt
+
+    def report_learning(self, turn, receipt):
+        level = logging.WARNING if receipt.outcome == "failed" else logging.INFO
+        log.log(level, "Essence learning %s (%s at %s, rows %d–%d).",
+                receipt.outcome, receipt.reason, receipt.operation, turn.first, turn.last)
 
     def changed(self):
         with self._lock:

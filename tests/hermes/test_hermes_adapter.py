@@ -11,7 +11,6 @@ essence = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = essence
 SPEC.loader.exec_module(essence)
 from hermes_essence_under_test.learning import ModelRoute, Turn, extract_turn, synthesize
-from hermes_essence_under_test.store import EssenceError
 
 
 class Turns(unittest.TestCase):
@@ -158,8 +157,8 @@ class NativeEssence(unittest.TestCase):
                                "edits": [edit], "suggestions": []})
 
         route = ModelRoute("test-provider", "test-model", reply)
-        self.assertTrue(synthesize(store, plugin.profile, turn, route))
-        self.assertFalse(synthesize(store, plugin.profile, turn, route))
+        self.assertEqual(synthesize(store, plugin.profile, turn, route).outcome, "saved")
+        self.assertEqual(synthesize(store, plugin.profile, turn, route).reason, "already_processed")
         portrait = store.read("portrait")["text"]
         self.assertEqual(portrait.count("Keep routine updates short."), 1)
         self.assertIn("I am Atlas.", portrait)
@@ -169,7 +168,17 @@ class NativeEssence(unittest.TestCase):
         plugin = self.agent("atlas")
         turn = Turn("s1", 1, 2, [{"role": "user", "text": "Hello"}, {"role": "assistant", "text": "Hello"}])
         original = plugin.store.read("portrait")["text"]
-        with self.assertRaises(EssenceError):
-            synthesize(plugin.store, plugin.profile, turn, ModelRoute("test", "test", lambda *_: "not a proposal"))
+        with self.assertLogs(essence.log, level="WARNING") as logs:
+            result = plugin.learn(turn, ModelRoute("test", "test", lambda *_: "private malformed response"))
+        self.assertEqual((result.outcome, result.reason), ("failed", "invalid_output"))
+        self.assertIn("invalid_output", logs.output[0])
+        self.assertNotIn("private malformed response", logs.output[0])
         self.assertEqual(plugin.store.read("portrait")["text"], original)
         self.assertEqual(plugin.store.call("proposal.status", source=turn.source(plugin.profile))["status"], "unseen")
+
+    def test_empty_proposal_reports_nothing_to_learn(self):
+        plugin = self.agent("atlas")
+        turn = Turn("s1", 1, 2, [{"role": "user", "text": "Hello"}, {"role": "assistant", "text": "Hi"}])
+        route = ModelRoute("test", "test", lambda *_: '{"schemaVersion":2,"edits":[]}')
+        self.assertEqual(plugin.learn(turn, route).outcome, "nothing_to_learn")
+        self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
