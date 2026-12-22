@@ -1,6 +1,6 @@
 # Essence for Hermes
 
-Essence is a native memory provider for Hermes 1.0.5. Select it for one agent at a time. Hermes keeps its built-in `MEMORY.md` and `USER.md`; Essence takes the one external provider slot for that agent.
+Essence is a native memory provider for Hermes 1.0.5 to 1.0.8. Select it for one agent at a time. Hermes keeps its built-in `MEMORY.md` and `USER.md`; Essence takes the one external provider slot for that agent.
 
 ## Set up
 
