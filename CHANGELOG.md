@@ -4,6 +4,12 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [3.11.1] - 2026-12-22
+
+### Fixed
+
+- The npm package includes `scripts/essence_facts.py`. Without it the companion could not start, so the release check refused 3.11.0 and it never reached npm. 3.11.1 is the first npm release with the 3.11.0 changes.
+
 ## [3.11.0] - 2026-12-22
 
 ### Added
