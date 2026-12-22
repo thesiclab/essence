@@ -4,11 +4,12 @@ from contextlib import contextmanager
 
 from essence_platform import policy_hash
 from essence_store import StoreError, fd_at, open_store, private_file, require_native, unsafe
+import essence_facts as facts
 import essence_learning as learning
 import essence_proposal_schema as schema
 
 COMMON = ('path', 'source', 'model')
-OPTIONAL = ('targets', 'schemaVersion')
+OPTIONAL = ('targets', 'schemaVersion', 'facts')
 DIGEST = 'portrait.md.sha256'
 DOCUMENT = 'portrait.md'
 
@@ -46,6 +47,13 @@ def image(parent, name, limit):
 def version(args):
     value = args.get('schemaVersion', 1)
     schema.require(type(value) is int and value in (1, learning.VERSION))
+    return value
+
+
+def facts_run(args):
+    """A facts run (capability facts: 1): the portrait learns only facts quoted from the user's messages."""
+    value = args.get('facts', False)
+    schema.require(type(value) is bool and (not value or version(args) == learning.VERSION))
     return value
 
 
@@ -122,18 +130,90 @@ def validated(fd, args):
     return snapshot, edits, snapshot.render(edits)
 
 
-def validated_v2(fd, args):
-    """Snapshot, rendered outcome, checked suggestions and the store texts used as known hosts."""
-    snapshot = bound(fd, args)
-    edits, suggestions = learning.parse_output(args['output'], snapshot)
-    known = known_texts(fd)
-    outcome = learning.render(snapshot, edits, known)
+def landscape_warnings(fd, outcome):
     import essence_landscapes as landscapes_check
     touched = [d for d in outcome.changes if d != 'portrait']
     checker = landscapes_check.Store(fd)
     checker.cache.update({d: after for d, (_, after) in outcome.changes.items() if d != 'portrait'})
-    outcome.warnings = checker.check(touched)
+    return checker.check(touched)
+
+
+def validated_v2(fd, args):
+    """Snapshot, rendered outcome, checked suggestions and the store texts used as known hosts."""
+    snapshot = bound(fd, args)
+    edits, suggestions, _ = learning.parse_output(args['output'], snapshot)
+    known = known_texts(fd)
+    outcome = learning.render(snapshot, edits, known)
+    outcome.warnings = landscape_warnings(fd, outcome)
     return snapshot, outcome, suggestions, known
+
+
+def memory_corpus(fd, known):
+    """Every memory text a turn can carry: the documents plus the newest sketchbook lines."""
+    import essence_content as content
+    sketches = [item['text'] for item in content.recent_sketches(fd, 65_536)]
+    return facts.corpus([*known, *sketches])
+
+
+def model_view(fd, messages, known):
+    """What the model reads in a facts run: a "remember this" message is already saved, and agent text loses
+    the sentences it repeated from memory, so neither is learned again."""
+    memory = memory_corpus(fd, known)
+    return [{'role': m['role'], 'text': facts.SAVED if m['role'] == 'user' and facts.explicit_text(m['text'])
+             is not None else m['text'] if m['role'] == 'user' else facts.without_echo(m['text'], memory)}
+            for m in messages]
+
+
+class Facts:
+    """A checked facts answer: the main outcome (landscape edits and the facts that save by themselves) and
+    the facts that wait for review, each rendered alone."""
+
+    def __init__(self, snapshot, outcome, suggestions, known, held, kept, skipped):
+        self.snapshot, self.outcome, self.suggestions, self.known = snapshot, outcome, suggestions, known
+        self.held, self.kept, self.skipped = held, kept, skipped
+
+
+def validated_facts(fd, args, pending):
+    """Check a facts answer against the very messages prepared. pending: {sectionId: [{"id", "text"}]}."""
+    snapshot = bound(fd, args)
+    schema.check_messages(args['messages'])
+    snapshot.payload(args['messages'], system=learning.FACTS_SYSTEM)
+    if snapshot.id != args['snapshotId']:
+        raise StoreError('conflict', 'The messages are not the ones this proposal was prepared from.')
+    edits, suggestions, items = learning.parse_output(args['output'], snapshot, facts=True)
+    # The portrait changes only through facts, except the section 11 line a new landscape needs.
+    schema.require(all(e['documentId'] != 'portrait' or e['sectionId'] == 'landscapes' for e in edits))
+    sections = [s for d, s in snapshot.targets if d == 'portrait' and s != 'landscapes']
+    try:
+        found, skipped = facts.checked(items, args['messages'], sections,
+                                       {s: [p['id'] for p in rows] for s, rows in pending.items()})
+    except facts.Invalid:
+        raise schema.Invalid() from None
+    known = known_texts(fd)
+    kept, held = [], []
+    for fact in found:
+        section = fact['sectionId']
+        edit = {'documentId': 'portrait', 'sectionId': section, 'reason': facts.reason(fact['label'], fact['held']),
+                'baseHash': learning.target_hash(snapshot.request_hash, 'portrait', section), 'append': fact['span']}
+        why = None
+        if facts.duplicate(fact['span'], snapshot.target_text('portrait', section)) or any(
+                f['sectionId'] == section and f['span'] == fact['span'] for f in kept + held):
+            why = 'already in memory'
+        else:
+            try:
+                schema.prose(fact['span'], 768)
+                # Rendered alone first: a planted or oversized line is left out, not the whole run.
+                learning.render(snapshot, [edit], known)
+            except (schema.Invalid, learning.Refused):
+                why = 'not plain prose or looks planted'
+        if why:
+            skipped.append({'fact': fact['message'], 'reason': why})
+            continue
+        fact['edit'] = edit
+        (held if fact['held'] else kept).append(fact)
+    outcome = learning.render(snapshot, edits + [f['edit'] for f in kept], known)
+    outcome.warnings = landscape_warnings(fd, outcome)
+    return Facts(snapshot, outcome, suggestions, known, held, kept, skipped)
 
 
 def prepare(args):
@@ -142,18 +222,37 @@ def prepare(args):
         schema.check_messages(args['messages'])
         targets = selected(args)
         compact = 'includeTargetText' in args
+        run = facts_run(args)
         if compact:
             schema.require(args['includeTargetText'] is False and version(args) == learning.VERSION
-                           and len(targets) == 1 and targets[0][0] not in ('portrait', learning.NEW))
+                           and len(targets) == 1 and targets[0][0] not in ('portrait', learning.NEW) and not run)
         with open_store(args['path'], exclusive=False) as fd:
             snapshot = base(fd, args, targets)
+            if run:
+                import essence_changes as changes
+                return snapshot.payload(args['messages'], system=learning.FACTS_SYSTEM,
+                                        pending=changes.pending_facts(fd, args['source']['profileId']),
+                                        view=model_view(fd, args['messages'], known_texts(fd)))
             return snapshot.payload(args['messages'], False) if compact else snapshot.payload(args['messages'])
+
+
+def facts_reply(checked, proposal=None):
+    """What a host shows: each fact's label, whether it waits for review, and the proposal that holds it."""
+    return {'facts': [{'label': f['label'], 'held': f['held'], 'proposalId': f.get('proposalId', proposal)}
+                      for f in checked.kept + checked.held], 'factsSkipped': checked.skipped}
 
 
 def validate(args):
     with errors():
-        schema.fields(args, (*COMMON, 'snapshotId', 'output'), OPTIONAL)
+        schema.fields(args, (*COMMON, 'snapshotId', 'output'), (*OPTIONAL, 'messages'))
+        schema.require(('messages' in args) == facts_run(args))
         with open_store(args['path'], exclusive=False) as fd:
+            if facts_run(args):
+                import essence_changes as changes
+                checked = validated_facts(fd, args, changes.pending_facts(fd, args['source']['profileId']))
+                outcome = checked.outcome
+                return {'edits': outcome.applied, 'skipped': outcome.skipped, 'warnings': outcome.warnings,
+                        'suggestions': len(checked.suggestions), **facts_reply(checked)}
             if version(args) == learning.VERSION:
                 _, outcome, suggestions, _ = validated_v2(fd, args)
                 return {'edits': outcome.applied, 'skipped': outcome.skipped, 'warnings': outcome.warnings,
@@ -164,4 +263,5 @@ def validate(args):
 
 OPERATIONS = {'proposal.prepare': prepare, 'proposal.validate': validate}
 # Grammar 2 adds landscapes and surgical edits; requests without schemaVersion 2 keep grammar 1.
-CAPABILITIES = {'synthesis': 2, 'landscapeAppend': 1}
+# facts: 1 adds facts runs, learning.remember and fact labels in proposal.list.
+CAPABILITIES = {'synthesis': 2, 'landscapeAppend': 1, 'facts': 1}

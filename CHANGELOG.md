@@ -4,9 +4,19 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-22
+
 ### Added
 
+- Facts runs (`facts: 1`) for native hosts such as Trailcam. With `facts: true`, `proposal.prepare`, `proposal.validate` and `proposal.record` learn portrait facts only from the person's own words: each fact quotes one whole sentence of one user message, at most one fact per message, and Essence writes the line itself. Each fact is labelled change, correction or ambiguous. An ambiguous fact waits for review in a proposal of its own; clear changes and corrections follow the host's learning mode. Landscapes still learn from the agent's replies, but not from sentences the agent repeated from memory (#61).
+- `learning.remember` saves each user message that starts with "remember this" as the person's exact words, with no model, and the model never sees it (#61).
+- `proposal.list` and `proposal.review` give each learned fact's label, and `proposal.status` says when a range's facts all wait for review (#60, #65).
+- `learning.pendingFacts` lists the facts waiting for review by portrait section. A later fact that contradicts or replaces one of them waits too; an unrelated fact in the same section saves as before (#71).
 - `browse.read` takes an optional `section`: the heading exactly as `browse.search` reports it. It returns every section with that heading, each with its line number, one page of text and a `cursor` that reads the whole file from there (`sectionRead: 1`). Hermes `essence_read` takes the same `section` (#63).
+
+### Fixed
+
+- Hermes: a pending preference no longer lets a later preference that contradicts it save by itself; that one waits for review too. Hermes now uses the companion's shared rules for "remember this", quotes and labels (#71).
 
 ## [3.10.0] - 2026-12-22
 

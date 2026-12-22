@@ -242,6 +242,41 @@ class NativeEssence(unittest.TestCase):
         self.assertEqual(len(review["changes"]), 1)
         self.assertTrue(review["changes"][0]["reason"].startswith("Suggested correction:"))
 
+    def waiting_preference(self, plugin):
+        """A preference correction waits for review in an otherwise empty Communication section."""
+        text = "I prefer tea in the afternoon."
+        route = ModelRoute("test", "test", lambda *_: {
+            "fact": {"category": "preference", "kind": "correction", "span": text}})
+        receipt = plugin.learn(Turn("s1", 1, 2, [{"role": "user", "text": text}]), route)
+        self.assertEqual(receipt.outcome, "proposed")
+        return receipt.proposal
+
+    def test_a_preference_that_contradicts_a_waiting_one_waits_too(self):
+        plugin = self.agent("atlas")
+        waiting = self.waiting_preference(plugin)
+        text = "I prefer coffee in the afternoon."
+
+        def reply(prompt, pending=()):
+            self.assertEqual([p["id"] for p in pending], [waiting])
+            self.assertIn("I prefer tea in the afternoon.", prompt)
+            return {"fact": {"category": "preference", "kind": "change", "span": text, "conflicts": waiting}}
+
+        receipt = plugin.learn(Turn("s1", 3, 4, [{"role": "user", "text": text}]), ModelRoute("test", "test", reply))
+        self.assertEqual(receipt.outcome, "proposed")
+        self.assertNotIn(text, plugin.store.read("portrait")["text"])
+        review = plugin.store.call("proposal.review", proposalId=receipt.proposal)
+        self.assertTrue(review["changes"][0]["reason"].startswith("Suggested change:"))
+
+    def test_an_unrelated_preference_still_saves_beside_a_waiting_one(self):
+        plugin = self.agent("atlas")
+        self.waiting_preference(plugin)
+        text = "I prefer short routine updates."
+        route = ModelRoute("test", "test", lambda *_: {
+            "fact": {"category": "preference", "kind": "change", "span": text, "conflicts": None}})
+        receipt = plugin.learn(Turn("s1", 3, 4, [{"role": "user", "text": text}]), route)
+        self.assertEqual(receipt.outcome, "saved")
+        self.assertIn(f"- {text}", plugin.store.read("portrait")["text"])
+
     def test_explicit_remember_passes_exact_words_to_hermes_and_honors_review(self):
         plugin = self.agent("atlas")
         text = "Orchard ID: PEAR-17.\nUse  two spaces here."
@@ -326,7 +361,7 @@ class NativeEssence(unittest.TestCase):
 
     def suggest(self, plugin, text, first=1):
         turn = Turn("s1", first, first + 1, [{"role": "user", "text": text}])
-        route = ModelRoute("test", "test", lambda _: {"fact": {"category": "project", "kind": "change", "span": text}})
+        route = ModelRoute("test", "test", lambda *_: {"fact": {"category": "project", "kind": "change", "span": text}})
         receipt = plugin.learn(turn, route)
         self.assertEqual(receipt.outcome, "proposed")
         return receipt.proposal
