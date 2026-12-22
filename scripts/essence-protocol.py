@@ -14,6 +14,7 @@ import essence_store as store
 import essence_proposal as proposal
 import essence_changes as changes
 import essence_checks as checks
+import essence_receipts as receipts
 import essence_sketch as sketch
 import essence_content as content
 import essence_landscapes as landscapes
@@ -49,6 +50,7 @@ OPERATIONS = {
     'store.undoMigration': store.undo,
     **proposal.OPERATIONS,
     **changes.OPERATIONS,
+    **receipts.OPERATIONS,
     **content.OPERATIONS,
     **landscapes.OPERATIONS,
     'sketch.append': sketch.append,

@@ -11,6 +11,7 @@ from agent.memory_provider import MemoryProvider
 
 from .learning import (Receipt, active_model_route, explicit_text, extract_turn, save_explicit, synthesize,
                        used_memory_tool)
+from .provenance import learned, sources
 from .store import (CORE_BUDGET, KINDS, LEARNED_BUDGET, SKETCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection,
                     text_only, utf8_prefix)
 
@@ -23,6 +24,13 @@ _TOOLS = {
         "choosing one. Use nextCursor to continue. For conversations, use Hermes session_search.",
         {"id": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
          "cursor": {"type": "integer", "minimum": 0}, "query": {"type": "string"}}, [],
+    ),
+    "essence_learned": (
+        "Show what Essence learned and why. Lists saved or proposed edits with their exact change, reason and "
+        "original Hermes session link and message range when available. Use native=true for explicit remember "
+        "receipts in Hermes MEMORY.md, or proposalId to inspect one Essence edit.",
+        {"proposalId": {"type": "string"}, "native": {"type": "boolean"},
+         "offset": {"type": "integer", "minimum": 0}}, [],
     ),
     "essence_note": (
         "Append one plain-prose note to this month's private Essence sketchbook.",
@@ -60,6 +68,7 @@ class Essence(MemoryProvider):
 
     def initialize(self, session_id, *, hermes_home, **_):
         home = Path(hermes_home).resolve()
+        self.home = home
         self.profile = home.name
         self.store = Store(home, self._companion, self._scope)
 
@@ -151,6 +160,13 @@ class Essence(MemoryProvider):
             if (text := explicit_text(turn)) is not None:
                 # The agent already used Hermes's memory tool for this ask. Never write it twice.
                 receipt = Receipt("nothing_to_learn", "saved_by_hermes") if handled else save_explicit(memory, text)
+                if receipt.outcome in ("saved", "proposed"):
+                    try:
+                        self.store.call("learning.recordHostReceipt", source=turn.source(self.profile),
+                                        outcome=receipt.outcome)
+                    except EssenceError:
+                        # The host write already happened. Never retry it on a provenance failure.
+                        receipt = Receipt(receipt.outcome, "source_receipt_unavailable", "learning.recordHostReceipt")
             elif route is None:
                 # MoA and agent-as-provider runtimes cannot serve a tool-free side request.
                 receipt = Receipt("refused", "route_unavailable")
@@ -188,6 +204,9 @@ class Essence(MemoryProvider):
                     result = self.store.call("browse.search", cursor=cursor, query=args["query"])
                 else:
                     result = self.store.list(args.get("kind"), cursor)
+            elif tool_name == "essence_learned":
+                with sources(self.home) as locate:
+                    result = learned(self.store, self.profile, args, locate)
             elif tool_name == "essence_note":
                 result = self.store.call("sketch.append", text=args.get("text"))
                 self.changed()

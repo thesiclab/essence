@@ -1,4 +1,5 @@
 import importlib.util
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import sys
@@ -241,6 +242,12 @@ class NativeEssence(unittest.TestCase):
         with patch.dict(sys.modules, {"tools.memory_tool": SimpleNamespace(memory_tool=native_tool)}):
             receipt = plugin.learn(turn, None, memory)
         self.assertEqual((receipt.outcome, receipt.reason), ("proposed", "native_memory_review"))
+        native = self.tool(plugin, "essence_learned", native=True)["items"]
+        self.assertEqual(native[0]["outcome"], "proposed")
+        self.assertEqual(native[0]["source"]["firstRow"], 1)
+        self.assertNotIn(text, json.dumps(native))
+        receipt_file = Path(plugin.store.path) / ".essence-host-memory-receipts.jsonl"
+        self.assertNotIn("Orchard ID", receipt_file.read_text())
         self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
 
     def test_remember_already_saved_by_the_agent_is_not_written_twice(self):
@@ -279,3 +286,37 @@ class NativeEssence(unittest.TestCase):
             essence.register(collector)
         self.assertIsInstance(collector.provider, essence.Essence)
         self.assertEqual(collector.provider._llm._plugin_id, "essence")
+
+    def test_learning_view_keeps_the_diff_when_its_source_goes_away(self):
+        plugin = self.agent("atlas")
+        text = "I prefer short routine updates."
+        turn = Turn("s1", 3, 7, [{"role": "user", "text": text}])
+        route = ModelRoute("test", "test", lambda _: {
+            "fact": {"category": "preference", "kind": "change", "span": text}})
+        receipt = plugin.learn(turn, route)
+        home = self.root / "atlas"
+        rows = {3: "s1", 7: "s1"}
+
+        @contextmanager
+        def reader(target, **_):
+            self.assertEqual(target, home)
+            def lookup(row):
+                return SimpleNamespace(session_id=rows[row]) if row in rows else None
+            yield SimpleNamespace(ready=lambda: None, messages=SimpleNamespace(message_storage_state=lookup))
+
+        fake_modules = {
+            "persistence_assembly": SimpleNamespace(open_persistence_reader=reader),
+            "tools.session_search_tool": SimpleNamespace(_session_link=lambda session: f"@session:atlas/{session}"),
+        }
+        with patch("hermes_constants.get_hermes_home", return_value=home), patch.dict(sys.modules, fake_modules):
+            entry = self.tool(plugin, "essence_learned")["items"][0]
+            self.assertEqual(entry["outcome"], "saved")
+            self.assertEqual(entry["changes"][0]["after"], f"- {text}")
+            self.assertTrue(entry["changes"][0]["reason"].startswith("Confirmed change:"))
+            self.assertEqual(entry["source"]["link"], "@session:atlas/s1")
+            self.assertEqual(entry["source"]["session_search"]["around_message_id"], 3)
+            self.assertEqual(entry["source"]["end"]["around_message_id"], 7)
+            del rows[7]
+            missing = self.tool(plugin, "essence_learned", proposalId=receipt.proposal)
+        self.assertEqual(missing["source"], {"status": "missing", "firstRow": 3, "lastRow": 7})
+        self.assertEqual(missing["changes"], entry["changes"])
