@@ -1,6 +1,7 @@
 """A native Essence memory provider for one Hermes profile."""
 
 from collections import OrderedDict
+from contextvars import copy_context
 import json
 import logging
 from pathlib import Path
@@ -8,7 +9,7 @@ from threading import Lock
 
 from agent.memory_provider import MemoryProvider
 
-from .learning import Receipt, active_model_route, extract_turn, synthesize
+from .learning import Receipt, active_model_route, explicit_text, extract_turn, save_explicit, synthesize
 from .store import CORE_BUDGET, KINDS, SKETCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection, text_only, utf8_prefix
 
 log = logging.getLogger(__name__)
@@ -34,7 +35,8 @@ _TOOLS = {
 class Essence(MemoryProvider):
     name = "essence"
 
-    def __init__(self, settings, *, hosted):
+    def __init__(self, settings, *, hosted, llm=None):
+        self._llm = llm
         self._companion = Path(settings.get("companion_path") or Path(__file__).resolve().parent / "companion")
         self._scope = settings.get("scope", "work")
         self._hosted = hosted
@@ -115,8 +117,10 @@ class Essence(MemoryProvider):
             return
         turn = extract_turn(session_id, user_message, assistant_response, conversation_history, user_originated_turn_view)
         if turn is not None:
+            text = explicit_text(turn)
+            route = None if text is not None else active_model_route(agent, self._llm)
             with self._lock:
-                self._pending[session_id] = (turn_id, turn, active_model_route(agent))
+                self._pending[session_id] = (turn_id, turn, route, getattr(agent, "_memory_store", None))
 
     def settle(self, session_id, turn_id, completed=False, failed=False, interrupted=False, **_):
         with self._lock:
@@ -131,11 +135,14 @@ class Essence(MemoryProvider):
                 from agent.daemon_pool import DaemonThreadPoolExecutor
 
                 self._executor = DaemonThreadPoolExecutor(max_workers=1, thread_name_prefix="essence")
-            self._executor.submit(self.learn, *pending[1:])
+            self._executor.submit(copy_context().run, self.learn, *pending[1:])
 
-    def learn(self, turn, route):
+    def learn(self, turn, route, memory=None):
         try:
-            receipt = synthesize(self.store, self.profile, turn, route) if route else Receipt("failed", "route_unavailable")
+            if (text := explicit_text(turn)) is not None:
+                receipt = save_explicit(memory, text)
+            else:
+                receipt = synthesize(self.store, self.profile, turn, route) if route else Receipt("failed", "route_unavailable")
         except Exception:
             # Exception text, including transport diagnostics, can contain chat or credentials.
             receipt = Receipt("failed", "internal")
@@ -218,7 +225,7 @@ def register(ctx):
 
     settings = ((load_config_readonly().get("memory") or {}).get("essence") or {})
     hosted = os.environ.get(HOST_PROCESS_ENV) == "1"
-    ctx.register_memory_provider(Essence(settings, hosted=hosted))
+    ctx.register_memory_provider(Essence(settings, hosted=hosted, llm=None if hosted else ctx.llm))
     if not hosted:
         ctx.register_hook("pre_llm_call", _remember)
         ctx.register_hook("post_compaction", _refresh)

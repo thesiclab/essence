@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 PLUGIN = Path(__file__).resolve().parents[2] / "adapters" / "hermes"
 SPEC = importlib.util.spec_from_file_location("hermes_essence_under_test", PLUGIN / "__init__.py")
@@ -24,8 +26,7 @@ class Turns(unittest.TestCase):
         ]
         prompt = [{"type": "text", "text": "typed question"}, {"type": "image_url", "image_url": "private media"}]
         turn = extract_turn("s1", prompt, "final", history, lambda row: row["role"] == "user")
-        self.assertEqual(turn.messages, [{"role": "user", "text": "typed question"},
-                                         {"role": "assistant", "text": "final"}])
+        self.assertEqual(turn.messages, [{"role": "user", "text": "typed question"}])
         self.assertEqual((turn.first, turn.last), (5, 8))
         del history[-1]["_row_id"]
         self.assertIsNone(extract_turn("s1", prompt, "final", history, lambda row: True))
@@ -140,27 +141,20 @@ class NativeEssence(unittest.TestCase):
         plugin = self.agent("atlas")
         self.set_identity(plugin, "I am Atlas.")
         store = plugin.store
-        turn = Turn("s1", 3, 7, [{"role": "user", "text": "Keep routine updates short."},
-                                  {"role": "assistant", "text": "I will keep routine updates short."}])
+        text = "I prefer short routine updates."
+        turn = Turn("s1", 3, 7, [{"role": "user", "text": text}])
         calls = []
 
-        def reply(system, prompt):
-            calls.append(system)
-            request = json.loads(prompt)
-            target = next(t for t in request["targets"] if t.get("sectionId") == "communication")
-            self.assertEqual(request["messages"], turn.messages)
-            self.assertNotIn("I am Atlas.", prompt)
-            self.assertNotIn("identity", [t.get("sectionId") for t in request["targets"]])
-            edit = {key: target[key] for key in ("documentId", "sectionId")}
-            edit.update(append="Keep routine updates short.", reason="The user explicitly asked for this.")
-            return json.dumps({"schemaVersion": 2, "requestHash": "not-a-model-generated-id",
-                               "edits": [edit], "suggestions": []})
+        def reply(prompt):
+            calls.append(prompt)
+            self.assertEqual(prompt, text)
+            return {"fact": {"category": "preference", "kind": "change", "span": text}}
 
         route = ModelRoute("test-provider", "test-model", reply)
         self.assertEqual(synthesize(store, plugin.profile, turn, route).outcome, "saved")
         self.assertEqual(synthesize(store, plugin.profile, turn, route).reason, "already_processed")
         portrait = store.read("portrait")["text"]
-        self.assertEqual(portrait.count("Keep routine updates short."), 1)
+        self.assertEqual(portrait.count(text), 1)
         self.assertIn("I am Atlas.", portrait)
         self.assertEqual(len(calls), 1)
 
@@ -179,6 +173,63 @@ class NativeEssence(unittest.TestCase):
     def test_empty_proposal_reports_nothing_to_learn(self):
         plugin = self.agent("atlas")
         turn = Turn("s1", 1, 2, [{"role": "user", "text": "Hello"}, {"role": "assistant", "text": "Hi"}])
-        route = ModelRoute("test", "test", lambda *_: '{"schemaVersion":2,"edits":[]}')
+        route = ModelRoute("test", "test", lambda _: {"fact": None})
         self.assertEqual(plugin.learn(turn, route).outcome, "nothing_to_learn")
+        self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
+
+    def test_injected_memory_and_wrong_span_cannot_be_evidence(self):
+        plugin = self.agent("atlas")
+        injected = "I prefer quarterly orchard reports."
+        history = [{"role": "user", "_row_id": 1, "content": "Hello", "api_content": injected},
+                   {"role": "assistant", "_row_id": 2, "content": injected}]
+        turn = extract_turn("s1", "Hello", injected, history, lambda _: True)
+
+        def reply(text):
+            self.assertEqual(text, "Hello")
+            return {"fact": {"category": "preference", "kind": "change", "span": injected}}
+
+        receipt = plugin.learn(turn, ModelRoute("test", "test", reply))
+        self.assertEqual((receipt.outcome, receipt.reason), ("refused", "unsupported_span"))
+        self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
+
+    def test_stale_prepared_target_is_not_updated(self):
+        plugin = self.agent("atlas")
+        text = "I prefer short routine updates."
+        turn = Turn("s1", 1, 2, [{"role": "user", "text": text}])
+
+        def reply(_):
+            self.set_identity(plugin, "I changed while the model was running.")
+            return {"fact": {"category": "preference", "kind": "change", "span": text}}
+
+        receipt = plugin.learn(turn, ModelRoute("test", "test", reply))
+        self.assertEqual((receipt.outcome, receipt.reason), ("refused", "conflict"))
+        self.assertNotIn(text, plugin.store.read("portrait")["text"])
+
+    def test_correction_waits_for_review_without_adding_a_second_fact(self):
+        plugin = self.agent("atlas")
+        text = "I prefer long routine updates."
+        turn = Turn("s1", 1, 2, [{"role": "user", "text": text}])
+        route = ModelRoute("test", "test", lambda _: {
+            "fact": {"category": "preference", "kind": "correction", "span": text}})
+        receipt = plugin.learn(turn, route)
+        self.assertEqual(receipt.outcome, "proposed")
+        self.assertEqual(plugin.learn(turn, route).outcome, "proposed")
+        self.assertNotIn(text, plugin.store.read("portrait")["text"])
+        review = plugin.store.call("proposal.review", proposalId=receipt.proposal)
+        self.assertEqual(len(review["changes"]), 1)
+        self.assertTrue(review["changes"][0]["reason"].startswith("Suggested correction:"))
+
+    def test_explicit_remember_passes_exact_words_to_hermes_and_honors_review(self):
+        plugin = self.agent("atlas")
+        text = "Orchard ID: PEAR-17.\nUse  two spaces here."
+        turn = Turn("s1", 1, 2, [{"role": "user", "text": f"Remember this: {text}"}])
+        memory = object()
+
+        def native_tool(*, action, target, content, store):
+            self.assertEqual((action, target, content, store), ("add", "memory", text, memory))
+            return '{"success":true,"staged":true}'
+
+        with patch.dict(sys.modules, {"tools.memory_tool": SimpleNamespace(memory_tool=native_tool)}):
+            receipt = plugin.learn(turn, None, memory)
+        self.assertEqual((receipt.outcome, receipt.reason), ("proposed", "native_memory_review"))
         self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
