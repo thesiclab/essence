@@ -32,6 +32,15 @@ PREFERENCE = re.compile(
     r"I (?:prefer|always use) [^\n.!?;:]+[.!]?\Z", re.I,
 )
 AMBIGUOUS = re.compile(r"\b(?:maybe|perhaps|might|used to|now|instead|rather than|or|not|except|until)\b", re.I)
+# Text Hermes stores in the user row that the user did not type: the reply pointer that quotes another
+# message (agent/context_compressor.py _GATEWAY_REPLY_POINTER_RE) and the expanded @ references
+# (agent/title_generator.py _CONTEXT_FOOTER_RE). Both match Hermes 1.0.5 to 1.0.8.
+REPLY_POINTER = re.compile(
+    r'\A(?:\[Triggering message id: [^\n]*\]\n\n)?'
+    r'\[Replying to(?: your previous message| an earlier scheduled cron delivery \([^)\n]*\))?: ".*?"\]\n\n',
+    re.DOTALL,
+)
+CONTEXT_FOOTER = re.compile(r"\n+--- (?:Context Warnings|Attached Context) ---\n.*", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -51,20 +60,33 @@ class Turn:
 
 
 def used_memory_tool(history, first):
-    """True when Hermes's own memory tool ran after the turn's user row."""
+    """True when Hermes's own memory tool added an entry after the turn's user row."""
     for row in reversed(history):
         if row.get("_row_id") == first:
             return False
         if row.get("role") == "assistant" and any(
                 isinstance(call, dict) and (call.get("function") or {}).get("name") == "memory"
-                for call in row.get("tool_calls") or ()):
+                and _adds(call["function"].get("arguments")) for call in row.get("tool_calls") or ()):
             return True
     return False
 
 
+def _adds(arguments):
+    try:
+        args = json.loads(arguments) if isinstance(arguments, str) else arguments
+        return any(op.get("action") == "add" for op in [args, *(args.get("operations") or ())])
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def typed_text(user_message):
+    """The words the user typed, without a quoted reply or attached @ reference text."""
+    return CONTEXT_FOOTER.sub("", REPLY_POINTER.sub("", text_only(user_message), count=1)).strip()
+
+
 def extract_turn(session, user_message, assistant_response, history, user_originated):
-    """Read the original typed ask only. Neither API context nor the reply is evidence."""
-    user_text, answer = text_only(user_message), text_only(assistant_response)
+    """Read the original typed ask only. Neither API context, quotes nor the reply is evidence."""
+    user_text, answer = typed_text(user_message), text_only(assistant_response)
     if not user_text or not answer:
         return None
     last = None
