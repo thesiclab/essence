@@ -135,8 +135,12 @@ def _synthesize(store, profile, turn, route):
     past = store.call("proposal.status", source=source)
     if past["status"] == "pending":
         return settle_proposal(store, past["proposalId"])
+    if past["status"] == "approved":
+        return Receipt("nothing_to_learn", "already_processed", proposal=past["proposalId"])
+    if past["status"] == "rejected":
+        return Receipt("refused", "rejected_before", proposal=past["proposalId"])
     if past["status"] != "unseen":
-        return Receipt("refused", "already_processed" if past["status"] == "approved" else "source_conflict")
+        return Receipt("refused", "source_conflict")
     query = "\n".join(msg["text"] for msg in turn.messages)
     selected = store.select("input", 16_384, query=query)
     targets = [{"documentId": "portrait", "sectionId": section} for section in SECTIONS]

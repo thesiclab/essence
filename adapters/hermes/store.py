@@ -65,7 +65,8 @@ class Store:
             if response.get("ok") is False and isinstance(error, dict):
                 code = error.get("code")
                 if code in ("conflict", "refused", "invalid_request", "unsafe_store", "unavailable",
-                            "not_store", "unsupported_format"):
+                            "not_store", "unsupported_format", "io_error", "unknown_operation",
+                            "unsupported_protocol"):
                     raise EssenceError(error.get("message", "Essence refused the request."), op, code)
         raise EssenceError("Unexpected Essence protocol response.", op, "invalid_protocol")
 
