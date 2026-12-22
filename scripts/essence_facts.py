@@ -91,21 +91,29 @@ def _norm(text):
 
 
 def corpus(documents):
-    """Every line of memory, normalized, for without_echo."""
-    return '\n'.join(_norm(line) for text in documents for line in text.splitlines())
+    """Every line of memory, normalized, for without_echo: the joined text and the lines long enough to count."""
+    lines = [_norm(line).rstrip('.!?;:') for text in documents for line in text.splitlines()]
+    return '\n'.join(lines), [line for line in lines if len(line) >= ECHO_MIN]
+
+
+def repeated(sentence, memory):
+    """The sentence is part of a memory line, or quotes a whole memory line ("Your notes say: <line>")."""
+    text, lines = memory
+    words = _norm(sentence).rstrip('.!?;:')
+    return len(words) >= ECHO_MIN and (words in text or any(line in words for line in lines))
 
 
 def without_echo(text, memory):
     """The agent's text without the sentences it repeated from memory (`memory` comes from corpus()), so text
-    the agent was handed is never learned as new. A sentence counts as repeated when its words occur in memory."""
+    the agent was handed is never learned as new."""
     lines = []
     for line in text.split('\n'):
-        parts = [p for p in SENTENCE.split(line) if p is not None]
-        kept = [p for p in parts if len(_norm(p)) < ECHO_MIN or _norm(p) not in memory]
+        parts = SENTENCE.split(line)
+        kept = [p for p in parts if not repeated(p, memory)]
         if len(kept) == len(parts):
             lines.append(line)
         elif ' '.join(kept).strip():
-            lines.append(' '.join(kept).strip())
+            lines.append(' '.join(p.strip() for p in kept if p.strip()))
     return '\n'.join(lines).strip() or '[repeated memory left out]'
 
 

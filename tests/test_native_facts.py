@@ -176,9 +176,9 @@ class Facts(unittest.TestCase):
         recalled = 'The bakery order runs every Friday morning at six.'
         self.ok('learning.remember', entries=[dict(source=self.source(1), text='Remember this: ' + recalled)])
         turn = [dict(role='user', text='What runs on Friday?'),
-                dict(role='assistant', text=f'Your notes say: {recalled} I also moved the oven landscape to now.')]
+                dict(role='assistant', text=f'Your notes say the {recalled[4:]} I also moved the oven landscape to now.')]
         prompt, reply = self.run_facts(turn, lambda p: [self.fact(1, recalled)])
-        self.assertNotIn(recalled, json.dumps(prompt['messages']))
+        self.assertNotIn(recalled[4:], json.dumps(prompt['messages']))
         self.assertIn('I also moved the oven landscape to now.', prompt['messages'][1]['text'])
         self.assertEqual(reply['result']['factsSkipped'][0]['reason'], 'not a user message')
 
