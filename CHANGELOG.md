@@ -4,6 +4,8 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-22
+
 ### Added
 
 - Facts runs (`facts: 1`) for native hosts such as Trailcam. With `facts: true`, `proposal.prepare`, `proposal.validate` and `proposal.record` learn portrait facts only from the person's own words: each fact quotes one whole sentence of one user message, at most one fact per message, and Essence writes the line itself. Each fact is labelled change, correction or ambiguous. An ambiguous fact waits for review in a proposal of its own; clear changes and corrections follow the host's learning mode. Landscapes still learn from the agent's replies, but not from sentences the agent repeated from memory (#61).
