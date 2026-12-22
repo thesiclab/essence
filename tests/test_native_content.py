@@ -34,6 +34,43 @@ class NativeContent(unittest.TestCase):
     def landscape(self, slug, trigger):
         return self.ok('browse.create', kind='landscape', slug=slug, title=slug.title(), triggers=[trigger])
 
+    def test_search_keeps_disagreeing_exact_quotes_and_source_pointers(self):
+        orchard = self.landscape('orchard', 'fruit')
+        landscape = self.ok('browse.read', id=orchard['id'])
+        self.ok('browse.edit', id=orchard['id'], baseHash=landscape['baseHash'],
+                text=landscape['text'] + '\n## Handoff\n\nPEAR-17 is ready.\nPEAR-170 is ready.\n')
+        portrait = self.ok('browse.read', id='portrait')
+        self.ok('browse.edit', id='portrait', baseHash=portrait['baseHash'],
+                text=portrait['text'].replace('### 2. COMMUNICATION', '### 2. COMMUNICATION\n\nPEAR-17 is not ready.'))
+        month = self.ok('sketch.append', text='PEAR-17 is waiting on the label.')['id']
+        result = self.ok('browse.search', query='pear-17')
+        self.assertEqual(result['status'], 'matches')
+        self.assertIsNone(result['nextCursor'])
+        first, second, third = result['items']
+        self.assertEqual((first['file'], first['section'], first['quote']),
+                         ('portrait.md', '2. COMMUNICATION', 'PEAR-17 is not ready.'))
+        self.assertEqual((second['file'], second['section'], second['quote']),
+                         ('landscapes/orchard.md', 'Handoff', 'PEAR-17 is ready.'))
+        self.assertEqual(third['id'], month)
+        self.assertIn('PEAR-17 is waiting on the label.', third['quote'])
+        for hit in result['items']:
+            lines = self.ok('browse.read', id=hit['id'])['text'].splitlines()
+            self.assertEqual(lines[hit['line'] - 1], hit['quote'])
+            self.assertLess(hit['sectionLine'], hit['line'])
+        self.assertEqual(self.ok('browse.search', query='pear-1'),
+                         {'items': [], 'nextCursor': None, 'status': 'no_match'})
+
+    def test_search_pages_without_hiding_later_notes(self):
+        orchard = self.landscape('orchard', 'fruit')
+        landscape = self.ok('browse.read', id=orchard['id'])
+        self.ok('browse.edit', id=orchard['id'], baseHash=landscape['baseHash'],
+                text=landscape['text'] + ''.join(f'\n- ticket-17 record {i}' for i in range(15)) + '\n')
+        first = self.ok('browse.search', query='ticket-17')
+        second = self.ok('browse.search', query='ticket-17', cursor=first['nextCursor'])
+        self.assertEqual([hit['quote'] for hit in first['items'] + second['items']],
+                         [f'- ticket-17 record {i}' for i in range(15)])
+        self.assertIsNone(second['nextCursor'])
+
     def test_only_relevant_landscapes_reach_context_and_triggers_can_change(self):
         one = self.landscape('orchard', 'apple')
         self.landscape('plumbing', 'pipe')

@@ -1,6 +1,7 @@
 """Browsable memory and bounded context. Only logical document IDs reach the filesystem."""
 from contextlib import contextmanager
 import hashlib
+from itertools import islice
 import os
 from pathlib import Path
 import re
@@ -17,7 +18,7 @@ SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
 LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
-CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1}
+CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1}
 
 
 def invalid():
@@ -493,10 +494,70 @@ def recent_sketches(root, room):
     return [{'id': months[-1], 'text': decoded(data[start:]), 'omitted': start > 0}]
 
 
+SEARCH_HEADING = re.compile(r' {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\Z')
+SEARCH_FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(.*)\Z')
+
+
+def matching_lines(root, term):
+    for kind in ('portrait', 'landscape', 'month'):
+        for identifier in sorted(ids(root, kind)):
+            _, leaf = split_id(identifier)
+            file = f'{FOLDERS[kind]}/{leaf}' if FOLDERS[kind] else leaf
+            section, section_line, fence = None, None, None
+            with folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
+                initial = store.private_file(fd, LIMIT[kind])
+                with os.fdopen(fd, 'rb', closefd=False) as stream:
+                    count = 0
+                    for number, raw in enumerate(stream, 1):
+                        count += len(raw)
+                        if count > LIMIT[kind]:
+                            store.conflict('This document changed while searching.')
+                        line = decoded(raw).rstrip('\r\n')
+                        marker = SEARCH_FENCE.fullmatch(line)
+                        if marker:
+                            if fence is None:
+                                fence = marker[1]
+                            elif marker[1].startswith(fence) and not marker[2].strip():
+                                fence = None
+                        elif fence is None and (heading := SEARCH_HEADING.fullmatch(line)):
+                            section, section_line = heading[1][:160], number
+                        if match := term.search(line):
+                            start = max(0, match.start() - (240 - len(match[0])) // 2)
+                            end = min(len(line), start + 240)
+                            if os.fstat(fd).st_ctime_ns != initial.st_ctime_ns:
+                                store.conflict('This document changed while searching.')
+                            yield {'id': identifier, 'file': file, 'line': number, 'section': section,
+                                   'sectionLine': section_line, 'quote': line[start:end],
+                                   'truncated': start > 0 or end < len(line)}
+                if os.fstat(fd).st_ctime_ns != initial.st_ctime_ns:
+                    store.conflict('This document changed while searching.')
+
+
+def browse_search(a):
+    query = text(a['query'], 160).strip()
+    if '\n' in query or '\r' in query:
+        invalid()
+    # Hyphens and underscores are part of names/IDs. No query is a pattern.
+    left = r'(?<![\w-])' if re.match(r'[\w-]', query[0]) else ''
+    right = r'(?![\w-])' if re.match(r'[\w-]', query[-1]) else ''
+    term = re.compile(left + re.escape(query) + right, re.I)
+    cursor = integer(a.get('cursor', 0), 0, 2**53 - 1)
+
+    with reading(a['path']) as root:
+        matches = matching_lines(root, term)
+        try:
+            page = list(islice(matches, cursor, cursor + 13))
+        finally:
+            matches.close()
+    return {'items': page[:12], 'nextCursor': cursor + 12 if len(page) > 12 else None,
+            'status': 'matches' if page else 'end' if cursor else 'no_match'}
+
+
 OPERATIONS = {'browse.list': browse_list, 'browse.read': browse_read, 'browse.create': browse_create,
-              'browse.edit': browse_edit, 'browse.triggers': browse_edit, 'context.select': context_select}
+              'browse.edit': browse_edit, 'browse.triggers': browse_edit, 'browse.search': browse_search,
+              'context.select': context_select}
 REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.create': {'path', 'kind', 'slug', 'title'},
             'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
-            'context.select': {'path', 'event'}}
+            'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}}
 OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query'}, 'browse.create': {'triggers'},
-            'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes'}}
+            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes'}}

@@ -18,7 +18,9 @@ log = logging.getLogger(__name__)
 _TOOLS = {
     "essence_read": (
         "Browse private Essence memory. Omit id to list documents, or pass portrait, landscape:<slug>, "
-        "stroke:<slug>, brush:<slug>, or month:<YYYY-MM>. Use nextCursor to continue a page. A query searches a month.",
+        "stroke:<slug>, brush:<slug>, or month:<YYYY-MM>. A query without id searches Essence's portrait, "
+        "landscapes and sketchbook for exact words or IDs. Matching notes may disagree; quote both without "
+        "choosing one. Use nextCursor to continue. For conversations, use Hermes session_search.",
         {"id": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
          "cursor": {"type": "integer", "minimum": 0}, "query": {"type": "string"}}, [],
     ),
@@ -182,6 +184,8 @@ class Essence(MemoryProvider):
                 cursor = args.get("cursor", 0)
                 if identifier := args.get("id"):
                     result = self.store.read(identifier, cursor, args.get("query"))
+                elif "query" in args:
+                    result = self.store.call("browse.search", cursor=cursor, query=args["query"])
                 else:
                     result = self.store.list(args.get("kind"), cursor)
             elif tool_name == "essence_note":

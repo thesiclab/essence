@@ -65,6 +65,14 @@ class NativeEssence(unittest.TestCase):
         self.assertIn("orchard handoff", self.tool(atlas, "essence_read", id=month, query="orchard")["text"])
         self.assertIn("error", self.tool(morgan, "essence_read", id=month))
 
+    def test_exact_search_without_id_stays_in_the_selected_essence_store(self):
+        atlas, morgan = self.agent("atlas"), self.agent("morgan")
+        self.tool(atlas, "essence_note", text="PEAR-17 is on hold.")
+        self.tool(morgan, "essence_note", text="PEAR-17 is approved.")
+        self.assertEqual(self.tool(atlas, "essence_read", query="PEAR-17")["items"][0]["quote"].split("PEAR-17")[1],
+                         " is on hold.")
+        self.assertEqual(self.tool(atlas, "essence_read", query="PEAR-1")["status"], "no_match")
+
     def test_trigger_selection_and_compaction_refresh(self):
         plugin = self.agent("atlas", action="landscape:rules")
         plugin.store.call("browse.create", kind="landscape", slug="rules", title="Rules", triggers=["rules"])
