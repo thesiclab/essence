@@ -1,5 +1,6 @@
 """Package-local native store operations. Paths and journal bytes are untrusted."""
 from contextlib import contextmanager
+from contextvars import ContextVar
 import errno
 import hashlib
 import json
@@ -7,7 +8,7 @@ import os
 from pathlib import Path
 import re
 import stat
-import sys
+import threading
 import uuid
 
 from essence_platform import acl_grants, exclusive_rename
@@ -32,8 +33,18 @@ class StoreError(Exception):
         self.code = code
 
 
-def unsafe():
-    raise StoreError('unsafe_store', 'Choose a safe, locally owned store without external links or special files.')
+def unsafe(path=None, reason=None):
+    message = (f'{display(path)}: {reason}.' if path is not None else
+               'Choose a safe, locally owned store without external links or special files.')
+    raise StoreError('unsafe_store', message)
+
+
+def display(path):
+    return ''.join(c if c.isprintable() else ascii(c)[1:-1] for c in path)
+
+
+repairs = ContextVar('repairs', default=None)
+_mkdir_lock = threading.Lock()
 
 
 def conflict(message='Store changed since migration.'):
@@ -58,48 +69,139 @@ def parts(path):
     return names
 
 
-def check_owned(st):
-    if st.st_uid != os.getuid() or st.st_mode & 0o022:
-        unsafe()
+class DirectoryFD(int):
+    def __new__(cls, fd, path):
+        self = super().__new__(cls, fd)
+        self.path = path
+        return self
+
+
+def path_at(parent, name):
+    return os.path.join(getattr(parent, 'path', ''), name)
+
+
+def check_entry(st, path, directory=False, ancestor=False):
+    if stat.S_ISLNK(st.st_mode):
+        unsafe(path, 'symbolic link')
+    if st.st_uid != os.getuid() and not (ancestor and st.st_uid == 0):
+        unsafe(path, 'owned by another user')
+    if not (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)):
+        if not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)):
+            unsafe(path, 'special file')
+        unsafe(path, 'not a directory' if directory else 'not a regular file')
+    if not directory:
+        if st.st_nlink != 1:
+            unsafe(path, 'hardlinked file')
+
+
+def check_acl(fd, path, *, ancestor=False):
+    if acl_grants(fd, ancestor=ancestor):
+        unsafe(path, 'ACL grants write or other unsafe access to others')
+
+
+def check_fd(fd, path, *, directory=False, private=False, repair=True, before=None):
+    st = os.fstat(fd)
+    check_entry(st, path, directory)
+    if before is not None and not os.path.samestat(before, st):
+        conflict(f'{display(path)} changed while opening the store.')
+    check_acl(fd, path)
+    mode = stat.S_IMODE(st.st_mode)
+    if private and not directory and mode & 0o011:
+        unsafe(path, 'executable by group or others')
+    remove = mode & (0o077 if private and directory else 0o066 if private else 0o022)
+    if remove and repair:
+        os.fchmod(fd, mode & ~remove)
+        notices = repairs.get()
+        if notices is not None:
+            reasons = [label for bits, label in ((0o020, 'group-writable'), (0o002, 'other-writable'),
+                       (0o040, 'group-readable'), (0o004, 'other-readable'),
+                       (0o010, 'group-searchable'), (0o001, 'other-searchable')) if remove & bits]
+            notices.setdefault(path, f'fixed: {display(path)} was {" and ".join(reasons)}')
+    return st
+
+
+def private_path(path):
+    folder, name = os.path.split(path)
+    if folder == 'sketchbook':
+        return name == '.lock' or MONTH.fullmatch(name) is not None
+    if folder == STATE:
+        # Displaced originals retain their identity for rollback.
+        return not name.startswith(('held-', 'previous-landscape-'))
+    return folder == JOURNAL or path in (META, 'synthesis-inbox.md', '.essence-check-switches.json')
 
 
 @contextmanager
-def fd_at(parent, name, flags, mode=0o600):
-    if not flags & (os.O_DIRECTORY | os.O_CREAT):
-        st = os.stat(name, dir_fd=parent, follow_symlinks=False)
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-            unsafe()
+def fd_at(parent, name, flags, *, repair=True):
+    path = path_at(parent, name)
+    directory = bool(flags & os.O_DIRECTORY)
+    flags |= os.O_NOFOLLOW | os.O_NONBLOCK
+    created = False
+    before = None
+    # O_EXCL identifies a newly created inode even under a restrictive umask.
+    if flags & os.O_CREAT:
+        try:
+            fd = os.open(name, flags | os.O_EXCL, 0o600, dir_fd=parent)
+            created = True
+        except FileExistsError:
+            if flags & os.O_EXCL:
+                raise
+            flags &= ~os.O_CREAT
+    if not created:
+        before = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        check_entry(before, path, directory)
+        try:
+            fd = os.open(name, flags, dir_fd=parent)
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR, errno.EISDIR):
+                check_entry(os.stat(name, dir_fd=parent, follow_symlinks=False), path, directory)
+                conflict(f'{display(path)} changed while opening the store.')
+            raise
     try:
-        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, mode, dir_fd=parent)
-    except (NotADirectoryError, IsADirectoryError):
-        unsafe()
-    except OSError as e:
-        if e.errno == errno.ELOOP:
-            unsafe()
-        raise
-    try:
-        if acl_grants(fd):
-            unsafe()
-        yield fd
+        private = path in (STATE, JOURNAL) if directory else private_path(path)
+        check_fd(fd, path, directory=directory, private=private, repair=repair, before=before)
+        if created:
+            os.fchmod(fd, 0o600)
+        yield DirectoryFD(fd, path) if directory else fd
     finally:
         os.close(fd)
 
 
+def mkdir_at(parent, name):
+    # mkdir has no fd-returning form. Keep the owner bits even under a
+    # restrictive caller umask so we can open and chmod the new directory.
+    with _mkdir_lock:
+        old = os.umask(0o077)
+        try:
+            os.mkdir(name, 0o700, dir_fd=parent)
+        finally:
+            os.umask(old)
+    with fd_at(parent, name, os.O_RDONLY | os.O_DIRECTORY) as fd:
+        os.fchmod(fd, 0o700)
+
+
 @contextmanager
 def directory(names):
-    fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+    path = '/'
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        for name in names:
+        for i, name in enumerate(names):
             st = os.fstat(fd)
-            if (st.st_uid not in (0, os.getuid()) or
-                    st.st_mode & 0o022 and not st.st_mode & stat.S_ISVTX or acl_grants(fd, ancestor=True)):
-                unsafe()
+            check_entry(st, path, directory=True, ancestor=True)
+            if st.st_mode & 0o022 and not st.st_mode & stat.S_ISVTX:
+                unsafe(path, 'ancestor is writable by group or others')
+            check_acl(fd, path, ancestor=True)
+            path = os.path.join(path, name)
+            before = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            check_entry(before, path, directory=True, ancestor=i < len(names) - 1)
             try:
                 new = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
             except OSError as exc:
                 if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-                    unsafe()
+                    unsafe(path, 'symbolic link or not a directory')
                 raise
+            if not os.path.samestat(before, os.fstat(new)):
+                os.close(new)
+                conflict(f'{display(path)} changed while opening the store.')
             os.close(fd)
             fd = new
         yield fd
@@ -125,11 +227,9 @@ PENDING = 'pending.json'
 
 def check_interrupted(root):
     try:
-        with fd_at(root, STATE, os.O_RDONLY | os.O_DIRECTORY) as state:
-            private = os.fstat(state)
-            if private.st_uid != os.getuid() or private.st_mode & 0o077:
-                unsafe()
-            os.stat(PENDING, dir_fd=state, follow_symlinks=False)
+        with fd_at(root, STATE, os.O_RDONLY | os.O_DIRECTORY, repair=False) as state:
+            with fd_at(state, PENDING, os.O_RDONLY, repair=False):
+                pass
     except FileNotFoundError:
         return
     conflict('A document transaction was interrupted. Use proposal.recover before reading this store.')
@@ -138,11 +238,15 @@ def check_interrupted(root):
 @contextmanager
 def open_store(path, exclusive=False, allow_interrupted=False):
     runtime()
-    with directory(parts(path)) as root:
-        check_owned(os.fstat(root))
-        if acl_grants(root):
-            unsafe()
-        with lock(root, exclusive):
+    with directory(parts(path)) as fd:
+        # The root is the first directory eligible for repair. Check its ACL
+        # before touching the marker, and leave future formats alone.
+        with lock(fd, exclusive):
+            root = DirectoryFD(fd, '')
+            st = check_fd(root, path, directory=True, repair=False)
+            if st.st_mode & 0o022:
+                read_meta(root, repair=False)
+                check_fd(root, path, directory=True)
             if not allow_interrupted:
                 check_interrupted(root)
             yield root
@@ -150,8 +254,7 @@ def open_store(path, exclusive=False, allow_interrupted=False):
 
 def private_file(fd, limit):
     st = os.fstat(fd)
-    check_owned(st)
-    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > limit:
+    if st.st_size > limit:
         unsafe()
     return st
 
@@ -173,31 +276,35 @@ def unique_fields(pairs):
     return obj
 
 
-def read_meta(root):
+def read_meta(root, *, repair=True):
     try:
-        raw = read_at(root, META, 4096)
+        with fd_at(root, META, os.O_RDONLY, repair=False) as fd:
+            private_file(fd, 4096)
+            raw = os.read(fd, 4097)
+            try:
+                meta = json.loads(raw.decode('utf8'), object_pairs_hook=unique_fields)
+            except (ValueError, RecursionError):
+                unsafe(META, 'invalid store marker')
+            if len(raw) > 4096 or not isinstance(meta, dict) or type(meta.get('format')) is not int:
+                unsafe(META, 'invalid store marker')
+            if meta['format'] != 1:
+                raise StoreError('unsupported_format', 'This engine cannot read this store format.')
+            if not isinstance(meta.get('storeId'), str) or not re.fullmatch('[0-9a-f]{32}', meta['storeId']):
+                unsafe(META, 'invalid store identity')
+            if 'migration' in meta:
+                old = meta['migration']
+                if (not isinstance(old, dict) or old.get('id') != meta['storeId'] or
+                        'before' not in old or old['before'] is not None or
+                        not isinstance(old.get('documentsHash'), str) or
+                        not re.fullmatch('[0-9a-f]{64}', old['documentsHash'])):
+                    unsafe(META, 'invalid migration record')
+            elif meta.get('scope') not in ('work', 'personal'):
+                unsafe(META, 'invalid store scope')
+            if repair:
+                check_fd(fd, META, private=True)
+            return meta
     except FileNotFoundError:
         return None
-    try:
-        meta = json.loads(raw.decode('utf8'), object_pairs_hook=unique_fields)
-    except (ValueError, RecursionError):
-        unsafe()
-    if not isinstance(meta, dict) or type(meta.get('format')) is not int:
-        unsafe()
-    if meta['format'] != 1:
-        raise StoreError('unsupported_format', 'This engine cannot read this store format.')
-    if not isinstance(meta.get('storeId'), str) or not re.fullmatch('[0-9a-f]{32}', meta['storeId']):
-        unsafe()
-    if 'migration' in meta:
-        old = meta['migration']
-        if (not isinstance(old, dict) or old.get('id') != meta['storeId'] or
-                'before' not in old or old['before'] is not None or
-                not isinstance(old.get('documentsHash'), str) or
-                not re.fullmatch('[0-9a-f]{64}', old['documentsHash'])):
-            unsafe()
-    elif meta.get('scope') not in ('work', 'personal'):
-        unsafe()
-    return meta
 
 
 def names_at(root):
@@ -214,14 +321,11 @@ def names_at(root):
 def workdir(root, create=False):
     if create:
         try:
-            os.mkdir(JOURNAL, 0o700, dir_fd=root)
+            mkdir_at(root, JOURNAL)
         except FileExistsError:
             pass
         os.fsync(root)
     with fd_at(root, JOURNAL, os.O_RDONLY | os.O_DIRECTORY) as work:
-        st = os.fstat(work)
-        if st.st_uid != os.getuid() or st.st_mode & 0o077:
-            unsafe()
         yield work
 
 
@@ -230,8 +334,9 @@ def journal(work):
     if not entries:
         return None
     if len(entries) != 1 or not STAGE.fullmatch(entries[0]):
-        unsafe()
-    return entries[0]
+        unsafe(JOURNAL, 'unexpected migration journal entries')
+    with fd_at(work, entries[0], os.O_RDONLY):
+        return entries[0]
 
 
 def pending(root, names):
@@ -243,8 +348,35 @@ def pending(root, names):
                 conflict(f'Store transition was interrupted. Resume store.{op}.')
 
 
+def current_month(book, path, st):
+    rel = 'sketchbook/current.md'
+    if not stat.S_ISLNK(st.st_mode):
+        unsafe(rel, 'expected the legacy month link')
+    if st.st_uid != os.getuid():
+        unsafe(rel, 'owned by another user')
+    if st.st_nlink != 1:
+        unsafe(rel, 'hardlinked symbolic link')
+    target = os.readlink('current.md', dir_fd=book)
+    leaf = target.removeprefix(path + '/sketchbook/') if path else target
+    if not MONTH.fullmatch(leaf):
+        unsafe(rel, 'symbolic link points outside the monthly sketches')
+    try:
+        with fd_at(book, leaf, os.O_RDONLY) as fd:
+            private_file(fd, LIMIT_BYTES)
+    except FileNotFoundError:
+        unsafe(rel, 'symbolic link points to a missing month')
+    return target, leaf
+
+
+def hash_entry(h, rel, mode):
+    # Field lengths and type tags separate names, content hashes and links.
+    key = os.fsencode(rel)
+    h.update(len(key).to_bytes(4, 'big') + key)
+    h.update(stat.S_IMODE(mode).to_bytes(2, 'big'))
+
+
 def inventory(root, digest=False, path=None, skip=None):
-    """Hash unmodified legacy data only for migration/undo, never for an inspection."""
+    """Check the tree, hashing bytes only for migration or undo."""
     docs = {'portrait': 0, 'landscapes': 0, 'months': 0}
     h = hashlib.sha256() if digest else None
     count = size = 0
@@ -261,50 +393,31 @@ def inventory(root, digest=False, path=None, skip=None):
                 unsafe()
             rel = prefix + name
             st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-            if h:
-                # Field lengths and type tags separate names, content hashes and links.
-                key = os.fsencode(rel)
-                h.update(len(key).to_bytes(4, 'big') + key)
-                h.update(stat.S_IMODE(st.st_mode).to_bytes(2, 'big'))
             if stat.S_ISLNK(st.st_mode):
-                if rel != 'sketchbook/current.md' or st.st_uid != os.getuid():
-                    unsafe()
-                target = os.readlink(name, dir_fd=fd)
-                leaf = target
-                if path and target.startswith(path + '/sketchbook/'):
-                    leaf = target[len(path + '/sketchbook/'):]
-                if not MONTH.fullmatch(leaf):
-                    unsafe()
-                try:
-                    with fd_at(fd, leaf, os.O_RDONLY) as current:
-                        private_file(current, LIMIT_BYTES)
-                except FileNotFoundError:
-                    unsafe()
+                if rel != 'sketchbook/current.md':
+                    unsafe(rel, 'symbolic link')
+                target, _ = current_month(fd, path, st)
                 if h:
+                    hash_entry(h, rel, st.st_mode)
                     h.update(b'L' + hashlib.sha256(os.fsencode(target)).digest())
                 continue
-            check_owned(st)
             if stat.S_ISDIR(st.st_mode):
-                if h:
-                    h.update(b'D')
                 with fd_at(fd, name, os.O_RDONLY | os.O_DIRECTORY) as sub:
-                    check_owned(os.fstat(sub))
+                    if h:
+                        hash_entry(h, rel, os.fstat(sub).st_mode)
+                        h.update(b'D')
                     walk(sub, rel + '/', depth + 1)
                 continue
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-                unsafe()
-            if sys.platform == 'darwin' and not h:
-                with fd_at(fd, name, os.O_RDONLY):
-                    pass  # fd_at checks extended grants without reading document data.
             if rel == 'portrait.md':
                 docs['portrait'] = 1
             elif prefix == 'landscapes/' and name.endswith('.md') and name != 'INDEX.md':
                 docs['landscapes'] += 1
             elif prefix == 'sketchbook/' and MONTH.fullmatch(name):
                 docs['months'] += 1
-            if h:
-                with fd_at(fd, name, os.O_RDONLY) as src:
+            with fd_at(fd, name, os.O_RDONLY) as src:
+                if h:
                     before = private_file(src, LIMIT_BYTES - size)
+                    hash_entry(h, rel, before.st_mode)
                     file_hash = hashlib.sha256()
                     while True:
                         buf = os.read(src, 65536)
@@ -312,7 +425,7 @@ def inventory(root, digest=False, path=None, skip=None):
                             break
                         size += len(buf)
                         if size > LIMIT_BYTES:
-                            unsafe()
+                            unsafe(rel, 'file exceeds the store size limit')
                         file_hash.update(buf)
                     after = os.fstat(src)
                     if (before.st_ctime_ns, before.st_size) != (after.st_ctime_ns, after.st_size):
@@ -331,16 +444,15 @@ def inspect_fd(root, path=None):
     meta = read_meta(root)
     names = names_at(root)
     if INIT in names:
-        conflict('Creation was interrupted. Choose a new destination and keep this directory for inspection.')
+        with fd_at(root, INIT, os.O_RDONLY | os.O_DIRECTORY):
+            conflict('Creation was interrupted. Choose a new destination and keep this directory for inspection.')
     pending(root, names)
     # History has an independent lifetime and must not consume the document inventory quota.
     if meta and STATE in names:
         with fd_at(root, STATE, os.O_RDONLY | os.O_DIRECTORY) as state, os.scandir(state) as entries:
             for entry in entries:
-                st = entry.stat(follow_symlinks=False)
-                check_owned(st)
-                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-                    unsafe()
+                with fd_at(state, entry.name, os.O_RDONLY):
+                    pass
     docs, _ = inventory(root, skip=STATE if meta else None, path=path)
     if not docs['portrait']:
         if not names:
@@ -359,6 +471,8 @@ def require_native(root):
         raise StoreError('not_store', 'An initialized native store is required.')
     names = names_at(root)
     if INIT in names:
+        with fd_at(root, INIT, os.O_RDONLY | os.O_DIRECTORY, repair=False):
+            pass
         conflict('Store initialization is incomplete.')
     pending(root, names)
     return meta
@@ -401,20 +515,24 @@ def create(args):
     # In a native profile every document reference is relative to this store.
     template = TEMPLATE.read_bytes().replace(b'~/.claude/essence/', b'')
     with directory(names[:-1]) as parent:
-        check_owned(os.fstat(parent))
-        if acl_grants(parent):
-            unsafe()
+        parent_path = '/' + '/'.join(names[:-1])
+        st = os.fstat(parent)
+        check_entry(st, parent_path, directory=True)
+        if st.st_mode & 0o022:
+            unsafe(parent_path, 'ancestor is writable by group or others')
+        check_acl(parent, parent_path)
         os.fsync(parent)
         try:
-            os.mkdir(names[-1], mode=0o700, dir_fd=parent)
+            mkdir_at(parent, names[-1])
         except FileExistsError:
             conflict('Destination exists. Choose a new store path.')
-        with fd_at(parent, names[-1], os.O_RDONLY | os.O_DIRECTORY) as root, lock(root, True):
-            os.mkdir(INIT, 0o700, dir_fd=root)
+        with fd_at(parent, names[-1], os.O_RDONLY | os.O_DIRECTORY) as fd, lock(fd, True):
+            root = DirectoryFD(fd, '')
+            mkdir_at(root, INIT)
             os.fsync(root)
             new_file(root, 'portrait.md', template)
             for folder in ('landscapes', 'strokes', 'brushes', 'sketchbook'):
-                os.mkdir(folder, 0o700, dir_fd=root)
+                mkdir_at(root, folder)
             new_file(root, META, encode({'format': 1, 'storeId': uuid.uuid4().hex, 'scope': scope}))
             os.fsync(root)
             os.rmdir(INIT, dir_fd=root)
@@ -458,7 +576,8 @@ def migrate(args):
                     private_file(fd, len(record))
                     prefix = os.read(fd, len(record) + 1)
                     if not record.startswith(prefix):
-                        unsafe()
+                        unsafe(path_at(work, stage), 'invalid migration record')
+                    os.fchmod(fd, 0o600)
                     write_bytes(fd, record[len(prefix):])
             os.fsync(work)
             try:

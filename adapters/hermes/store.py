@@ -7,7 +7,7 @@ import subprocess
 import sys
 from threading import RLock
 
-VERSION = "3.9.1"
+VERSION = "3.10.0"
 # Hermes spills plugin context over 10,000 characters by default.
 SYNC_BUDGET = 9_500
 CORE_BUDGET = 4_096

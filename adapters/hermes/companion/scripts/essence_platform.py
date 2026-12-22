@@ -3,6 +3,8 @@ import ctypes as c
 import errno
 import hashlib
 import os
+import stat
+import struct
 import sys
 
 
@@ -84,12 +86,11 @@ def policy_hash(fd):
 
 
 def copy_policy(src, dst):
-    """Copy the effective access policy while the staged file is still private."""
+    """Keep ownership and extended attributes on a private replacement."""
     original = os.fstat(src)
     staged = os.fstat(dst)
     if (staged.st_uid, staged.st_gid) != (original.st_uid, original.st_gid):
         os.fchown(dst, original.st_uid, original.st_gid)
-    os.fchmod(dst, original.st_mode & 0o7777)
     if sys.platform == 'darwin':
         copy = native('fcopyfile', c.c_int, c.c_int, c.c_int, c.c_void_p, c.c_uint32)
         if copy(src, dst, None, 1 | 4) != 0:  # COPYFILE_ACL | COPYFILE_XATTR
@@ -105,17 +106,45 @@ def copy_policy(src, dst):
                 os.setxattr(dst, key, value)
         if attrs != {k: os.getxattr(dst, k) for k in os.listxattr(dst)}:
             raise OSError(errno.EACCES, 'Cannot preserve file access policy')
+    os.fchmod(dst, 0o600)
     staged = os.fstat(dst)
-    if ((staged.st_mode, staged.st_uid, staged.st_gid) !=
-            (original.st_mode, original.st_uid, original.st_gid) or acl_grants(dst)):
+    if ((stat.S_IMODE(staged.st_mode), staged.st_uid, staged.st_gid) !=
+            (0o600, original.st_uid, original.st_gid) or acl_grants(dst)):
         raise OSError(errno.EACCES, 'Cannot preserve file access policy')
 
 
+def linux_acl_grants(fd):
+    st = os.fstat(fd)
+    # The access ACL mask is the group mode field. Without group write,
+    # only a default ACL can carry a write grant beyond plain mode bits.
+    keys = []
+    if st.st_mode & 0o022:
+        keys.append('system.posix_acl_access')
+    if stat.S_ISDIR(st.st_mode):
+        keys.append('system.posix_acl_default')
+    for key in keys:
+        try:
+            raw = os.getxattr(fd, key)
+        except OSError as exc:
+            if exc.errno in (errno.ENODATA, errno.ENOTSUP):
+                continue
+            raise
+        # Linux exposes ACLs as a version word followed by tag, permissions,
+        # and ID entries. The mask limits named users and all group entries.
+        entries = list(struct.iter_unpack('<HHI', raw[4:]))
+        mask = next((perm for tag, perm, _ in entries if tag == 0x10), 7)
+        if any(perm & 2 and (tag == 0x20 or tag in (0x02, 0x04, 0x08) and mask & 2)
+               for tag, perm, _ in entries):
+            return True
+    return False
+
+
 def acl_grants(fd, ancestor=False):
-    # Linux's POSIX ACL mask is reflected in the group mode bits. Darwin's
-    # extended allow entries are independent of those bits and can be inherited.
+    if sys.platform == 'linux':
+        return linux_acl_grants(fd)
     if sys.platform != 'darwin':
         return False
+
     ptr = c.c_void_p
     get = native('acl_get_fd', ptr, c.c_int)
     entry = native('acl_get_entry', c.c_int, ptr, c.c_int, c.POINTER(ptr))

@@ -18,7 +18,7 @@ SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
 LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
-CAPABILITIES = {'browse': 1, 'context': 1, 'localSearch': 1}
+CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1}
 
 
 def invalid():
@@ -60,7 +60,6 @@ def folder(root, kind):
         yield root
     else:
         with store.fd_at(root, FOLDERS[kind], os.O_RDONLY | os.O_DIRECTORY) as fd:
-            store.check_owned(os.fstat(fd))
             yield fd
 
 
@@ -305,7 +304,7 @@ def replace_at(parent, leaf, data, expected, db):
     # Exchange rather than replace: a lock-free editor's inode is never
     # unlinked. Keep the displaced inode (including later writes to open FDs).
     if not expected[4] & stat.S_IWUSR:
-        store.unsafe()
+        store.unsafe(store.path_at(parent, leaf), 'owner is not allowed to write')
     slot = 'previous-landscape-' + secrets.token_hex(16)
     store.new_file(db, slot, data)
     exchanged = False
@@ -360,7 +359,7 @@ def browse_create(a):
     with store.open_store(a['path'], exclusive=True) as root:
         store.require_native(root)
         try:
-            os.mkdir(FOLDERS[kind], 0o700, dir_fd=root)
+            store.mkdir_at(root, FOLDERS[kind])
             os.fsync(root)
         except FileExistsError:
             pass
@@ -433,6 +432,9 @@ def context_select(a):
     if action is not None and split_id(action)[0] != 'landscape':
         invalid()
     budget = integer(a.get('budgetBytes', 16384), 1, 65536)
+    sketch_bytes = integer(a.get('sketchBytes', 0), 0, budget)
+    if sketch_bytes and event == 'input':
+        invalid()
     query = text(a.get('query', ''), 64000, empty=True).casefold()
     with reading(a['path']) as root:
         snapshots, selected = {}, []
@@ -455,6 +457,7 @@ def context_select(a):
             portrait = read_bytes(root, 'portrait')
             snapshots['portrait'] = portrait_section(decoded(portrait), 0).encode()
             selected = ['portrait'] + ([action] if action else [])
+            budget -= sketch_bytes
         items, omitted = [], []
         for n, i in enumerate(selected[:16]):
             if budget <= 0:
@@ -470,7 +473,25 @@ def context_select(a):
             end = page_end(data, share)
             items.append({'id': i, 'text': decoded(data[:end]), 'omitted': end < whole_size})
             budget -= end
+        if sketch_bytes:
+            items.extend(recent_sketches(root, sketch_bytes))
         return {'items': items, 'omittedIds': omitted + selected[16:80]}
+
+
+def recent_sketches(root, room):
+    """The newest month's last whole lines that fit in room bytes; older lines are left out on purpose."""
+    months = sorted(ids(root, 'month'))
+    if not months:
+        return []
+    try:
+        data = read_bytes(root, months[-1])
+    except FileNotFoundError:
+        return []
+    start = max(0, len(data) - room)
+    if start and data[start - 1] != 10:  # LF means the first line already fits.
+        newline = data.find(b'\n', start)
+        start = len(data) if newline == -1 else newline + 1
+    return [{'id': months[-1], 'text': decoded(data[start:]), 'omitted': start > 0}]
 
 
 SEARCH_HEADING = re.compile(r' {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\Z')
@@ -539,4 +560,4 @@ REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.crea
             'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
             'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}}
 OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query'}, 'browse.create': {'triggers'},
-            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes'}}
+            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes'}}

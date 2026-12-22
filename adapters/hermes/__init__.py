@@ -64,7 +64,7 @@ class Essence(MemoryProvider):
         return (self._companion / "scripts" / "essence-protocol.py").is_file()
 
     def unavailable_reason(self):
-        return "The Essence 3.9.1 companion files are missing."
+        return "The Essence 3.10.0 companion files are missing."
 
     def initialize(self, session_id, *, hermes_home, **_):
         home = Path(hermes_home).resolve()
