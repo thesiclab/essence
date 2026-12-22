@@ -239,12 +239,17 @@ class NativeEssence(unittest.TestCase):
         plugin = self.agent("atlas")
         history = [{"role": "user", "_row_id": 4, "content": "Remember this: PEAR-17"},
                    {"role": "assistant", "_row_id": 5, "content": "",
-                    "tool_calls": [{"function": {"name": "memory", "arguments": "{}"}}]},
+                    "tool_calls": [{"function": {"name": "memory", "arguments": json.dumps(
+                        {"operations": [{"action": "add", "content": "PEAR-17"}]})}}]},
                    {"role": "tool", "_row_id": 6, "content": "{}"},
                    {"role": "assistant", "_row_id": 7, "content": "Saved."}]
         turn = extract_turn("s1", "Remember this: PEAR-17", "Saved.", history, lambda _: True)
         self.assertTrue(essence.used_memory_tool(history, turn.first))
         self.assertFalse(essence.used_memory_tool(history[:1] + history[3:], turn.first))
+        # Removing an older entry in the same turn does not save this ask.
+        removal = dict(history[1], tool_calls=[{"function": {"name": "memory", "arguments": json.dumps(
+            {"action": "remove", "old_text": "PEAR-16"})}}])
+        self.assertFalse(essence.used_memory_tool([history[0], removal, *history[2:]], turn.first))
 
         def native_tool(**_):
             raise AssertionError("Hermes already saved this ask")
@@ -252,6 +257,21 @@ class NativeEssence(unittest.TestCase):
         with patch.dict(sys.modules, {"tools.memory_tool": SimpleNamespace(memory_tool=native_tool)}):
             receipt = plugin.learn(turn, None, object(), True)
         self.assertEqual((receipt.outcome, receipt.reason), ("nothing_to_learn", "saved_by_hermes"))
+
+    def test_a_quoted_reply_is_not_the_users_words(self):
+        plugin = self.agent("atlas")
+        quote = "Done. I prefer weekly reports. Bye."
+        typed = f'[Replying to your previous message: "{quote}"]\n\nok\n\n--- Attached Context ---\n\nI prefer pears.'
+        history = [{"role": "user", "_row_id": 1, "content": typed}, {"role": "assistant", "_row_id": 2, "content": "Hi"}]
+        turn = extract_turn("s1", typed, "Hi", history, lambda _: True)
+        self.assertEqual(turn.user_text, "ok")
+
+        def reply(text):
+            self.assertEqual(text, "ok")
+            return {"fact": {"category": "preference", "kind": "change", "span": "I prefer weekly reports."}}
+
+        self.assertEqual(plugin.learn(turn, ModelRoute("test", "test", reply)).reason, "unsupported_span")
+        self.assertNotIn("weekly reports", plugin.store.read("portrait")["text"])
 
     def test_a_partial_quote_cannot_drop_a_negation(self):
         plugin = self.agent("atlas")
