@@ -77,7 +77,9 @@ class Store:
     def list(self, kind=None, cursor=0):
         return self.call("browse.list", cursor=cursor, **({"kind": kind} if kind else {}))
 
-    def read(self, identifier, cursor=0, query=None):
+    def read(self, identifier, cursor=0, query=None, section=None):
+        if section:
+            return self.call("browse.read", id=identifier, section=section)
         return self.call("browse.read", id=identifier, cursor=cursor, **({"query": query} if query else {}))
 
     def write_identity(self, text):

@@ -4,6 +4,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- `browse.read` takes an optional `section`: the heading exactly as `browse.search` reports it. It returns every section with that heading, each with its line number, one page of text and a `cursor` that reads the whole file from there (`sectionRead: 1`). Hermes `essence_read` takes the same `section` (#63).
+
 ## [3.10.0] - 2026-12-22
 
 ### Added

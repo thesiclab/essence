@@ -18,7 +18,7 @@ SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
 LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
-CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1}
+CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1}
 
 
 def invalid():
@@ -238,14 +238,50 @@ def search_page(stream, query, start):
     return decoded(result), None
 
 
+def sections(data, title):
+    """Every section whose heading reads `title`, as browse.search reports it: up to the next heading of the
+    same or a higher level. Each gives its heading's line, the byte cursor to read the whole file from there,
+    and one page of its text."""
+    found, open_, fence, offset = [], None, None, 0
+    for number, raw in enumerate(data.splitlines(keepends=True), 1):
+        line = decoded(raw).rstrip('\r\n')
+        heading = None
+        if marker := SEARCH_FENCE.fullmatch(line):
+            if fence is None:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = None
+        elif fence is None:
+            heading = SEARCH_HEADING.fullmatch(line)
+        if heading:
+            level = len(line.lstrip(' ')) - len(line.lstrip(' ').lstrip('#'))
+            if open_ and level <= open_['level']:
+                open_['end'], open_ = offset, None
+            if heading[1][:160] == title:
+                open_ = {'line': number, 'start': offset, 'level': level, 'end': len(data)}
+                found.append(open_)
+        offset += len(raw)
+    result = []
+    for s in found:
+        body = data[s['start']:s['end']]
+        end = page_end(body, PAGE)
+        result.append({'line': s['line'], 'cursor': s['start'], 'text': decoded(body[:end]),
+                       'truncated': end < len(body)})
+    return result
+
+
 def browse_read(a):
     identifier = a['id']
     kind, leaf = split_id(identifier)
-    query = None
+    query = section = None
     if 'query' in a:
-        if kind != 'month':
+        if kind != 'month' or 'section' in a:
             invalid()
         query = text(a['query'], 256).casefold()
+    if 'section' in a:
+        section = text(a['section'], 640).strip()
+        if '\n' in section or '\r' in section:
+            invalid()
     with reading(a['path']) as root, folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
         initial = store.private_file(fd, LIMIT[kind])
         size = initial.st_size
@@ -270,6 +306,9 @@ def browse_read(a):
                 base = digest.hexdigest()
                 if kind == 'portrait':
                     base = edit_base(root, identifier, base)
+                if section is not None:
+                    stream.seek(0)
+                    data = stream.read()
                 if query is not None:
                     stream.seek(0)
                     value, cursor = search_page(stream, query, start)
@@ -278,6 +317,10 @@ def browse_read(a):
                 stream.seek(start)
                 page = stream.read(PAGE + 1)
         check_snapshot()
+        if section is not None:
+            # Two headings with the same text: both are returned, each with its line number.
+            return {'id': identifier, 'section': section, 'sections': sections(data, section), 'baseHash': base,
+                    **detail}
         end = page_end(page, PAGE)
         return {'id': identifier, 'text': decoded(page[:end]), 'baseHash': base, **detail,
                 'nextCursor': start + end if start + end < size else None}
@@ -559,5 +602,5 @@ OPERATIONS = {'browse.list': browse_list, 'browse.read': browse_read, 'browse.cr
 REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.create': {'path', 'kind', 'slug', 'title'},
             'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
             'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}}
-OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query'}, 'browse.create': {'triggers'},
+OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query', 'section'}, 'browse.create': {'triggers'},
             'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes'}}
