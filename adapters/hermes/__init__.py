@@ -11,7 +11,8 @@ from agent.memory_provider import MemoryProvider
 
 from .learning import (Receipt, active_model_route, explicit_text, extract_turn, save_explicit, synthesize,
                        used_memory_tool)
-from .store import CORE_BUDGET, KINDS, SKETCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection, text_only, utf8_prefix
+from .store import (CORE_BUDGET, KINDS, LEARNED_BUDGET, SKETCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection,
+                    text_only, utf8_prefix)
 
 log = logging.getLogger(__name__)
 _TOOLS = {
@@ -88,10 +89,14 @@ class Essence(MemoryProvider):
             if first:
                 action = {"actionLandscape": self.action_landscape} if self.action_landscape else {}
                 items = self.store.select("start" if is_first_turn else "resume", CORE_BUDGET, **action)
+                # Context selection carries only Identity; add the newest learned lines.
+                if learned := self.store.learned():
+                    items.append(learned)
                 if sketches := self.store.recent_sketches():
                     items.append(sketches)
             if query:
-                matched = self.store.select("input", SYNC_BUDGET - CORE_BUDGET - SKETCH_BUDGET - 512, query=query)
+                matched = self.store.select("input", SYNC_BUDGET - CORE_BUDGET - LEARNED_BUDGET - SKETCH_BUDGET - 512,
+                                            query=query)
                 seen = {item["id"] for item in items}
                 items.extend(item for item in matched if item["id"] not in seen)
         except EssenceError as exc:

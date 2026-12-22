@@ -153,6 +153,7 @@ class NativeEssence(unittest.TestCase):
         route = ModelRoute("test-provider", "test-model", reply)
         self.assertEqual(synthesize(store, plugin.profile, turn, route).outcome, "saved")
         self.assertEqual(synthesize(store, plugin.profile, turn, route).reason, "already_processed")
+        self.assertIn(f"### 2. COMMUNICATION\n- {text}", plugin.remember("next-session", "", is_first_turn=True))
         portrait = store.read("portrait")["text"]
         self.assertEqual(portrait.count(text), 1)
         self.assertIn("I am Atlas.", portrait)

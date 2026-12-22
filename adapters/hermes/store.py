@@ -12,6 +12,10 @@ VERSION = "3.9.1"
 SYNC_BUDGET = 9_500
 CORE_BUDGET = 4_096
 SKETCH_BUDGET = 2_048
+LEARNED_BUDGET = 1_024
+# Portrait sections automatic learning appends to: communication, active context, lessons.
+LEARNED_SECTIONS = ("2", "4", "5")
+SECTION = re.compile(r"(?m)^### (\d+)\.[^\n]*\n")
 KINDS = ("portrait", "landscape", "stroke", "brush", "month")
 
 
@@ -99,6 +103,27 @@ class Store:
 
     def select(self, event, budget, **args):
         return self.call("context.select", event=event, budgetBytes=budget, **args)["items"]
+
+    def learned(self):
+        """The newest lines of the sections learning writes, so the next session sees what was learned."""
+        text, cursor, revision = "", 0, None
+        while cursor is not None and not re.search(r"(?m)^### 6\. ", text):
+            page = self.read("portrait", cursor)
+            if revision not in (None, page["baseHash"]):
+                return None
+            revision, cursor = page["baseHash"], page["nextCursor"]
+            text += page["text"]
+        heads = list(SECTION.finditer(text))
+        blocks = []
+        for head, end in zip(heads, [*heads[1:], None]):
+            if head[1] in LEARNED_SECTIONS:
+                body = re.sub(r"<!--.*?-->", "", text[head.end():end.start() if end else None], flags=re.S).strip()
+                if body:
+                    tail = body.encode()[-(LEARNED_BUDGET // len(LEARNED_SECTIONS)):]
+                    if len(tail) < len(body.encode()):
+                        tail = tail.partition(b"\n")[2]
+                    blocks.append(head[0].strip() + "\n" + tail.decode("utf-8", "ignore").strip())
+        return {"id": "portrait", "text": "\n\n".join(blocks), "omitted": True} if blocks else None
 
     def recent_sketches(self):
         cursor, latest = 0, None
