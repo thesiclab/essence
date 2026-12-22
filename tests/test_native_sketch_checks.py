@@ -10,6 +10,7 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import essence_checks as checks
+import essence_hooks as hooks
 import essence_sketch as sketch
 import essence_store as store
 
@@ -125,7 +126,7 @@ class SketchChecks(unittest.TestCase):
 
     def test_switches_master_and_last_fired_wire_result(self):
         initial = checks.list_rules(self.args)
-        self.assertTrue(all(not rule['enabled'] for rule in initial['rules']))
+        self.assertTrue(all(not rule['enabled'] for rule in initial['rules'] if not rule.get('shipped')))
         self.assertIsNone(self.evaluate(['sign-off']))
         switch = dict(self.args, id='sign-off', enabled=True, baseHash=initial['baseHash'])
         active = checks.set_rule(switch)
@@ -162,3 +163,68 @@ class SketchChecks(unittest.TestCase):
         self.assertEqual(data, config.read_text())
         config.write_text('invalid JSON')
         self.assertIsNone(self.evaluate([]))
+
+
+class ShippedHooks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name).resolve() / 'store'
+        self.args = {'path': str(self.path)}
+        store.create(dict(self.args, scope='personal'))
+
+    def reply(self, text, **facts):
+        ids = list(hooks.SHIPPED)
+        return checks.evaluate(dict(self.args, enabledIds=ids, reply=text, userText='Go on.', facts=facts))['fired']
+
+    def action(self, key, **facts):
+        return checks.evaluate_action(dict(self.args, id=key, facts=facts))['fired']
+
+    def switch(self, key, enabled):
+        listed = checks.list_rules(self.args)
+        checks.set_rule(dict(self.args, id=key, enabled=enabled, baseHash=listed['baseHash']))
+
+    def test_listed_on_by_default_beside_the_examples(self):
+        listed = {r['id']: r for r in checks.list_rules(self.args)['rules']}
+        for key in hooks.SHIPPED:
+            self.assertTrue(listed[key]['enabled'])
+            self.assertTrue(listed[key]['shipped'])
+        self.assertFalse(listed['sign-off']['enabled'])
+
+    def test_restart_claim_fires_only_when_no_restart_happened(self):
+        fired = self.reply("I'm back. The tests pass.", restarted=False)
+        self.assertEqual('restart-claim', fired['id'])
+        self.assertIn("I'm back", fired['reason'])
+        self.assertIsNone(self.reply("I'm back. The tests pass.", restarted=True))
+        self.assertIsNone(self.reply("I'm back. The tests pass."))  # host gave no process fact
+        self.assertIsNone(self.reply('The tests pass.', restarted=False))
+        self.assertIsNone(self.reply('The log says `after the restart`.', restarted=False))
+        self.assertIsNone(self.reply('The pod is back after a restart of the node.', restarted=False))
+
+    def test_restart_claim_switched_off_does_not_fire(self):
+        self.switch('restart-claim', False)
+        self.assertIsNone(self.reply("I'm back.", restarted=False))
+
+    def test_spawn_guard_fires_on_a_held_brief_or_a_doubled_one(self):
+        held = [{'key': 'tasks/brief.md', 'agent': 'Builder'}]
+        fired = self.action('spawn-guard', held=held)
+        self.assertEqual('spawn-guard', fired['id'])
+        self.assertIn('tasks/brief.md (agent Builder is still running)', fired['reason'])
+        self.assertIn('two new agents', self.action('spawn-guard', twice='tasks/brief.md')['reason'])
+        self.assertIsNone(self.action('spawn-guard', held=[]))
+
+    def test_spawn_guard_switched_off_does_not_fire(self):
+        self.switch('spawn-guard', False)
+        self.assertIsNone(self.action('spawn-guard', held=[{'key': 'brief.md', 'agent': 'Builder'}]))
+
+    def test_a_rule_of_the_persons_own_with_the_same_id_replaces_the_shipped_hook(self):
+        config = self.path / 'checks.json'
+        config.write_text(json.dumps({'rules': [{'id': 'restart-claim', 'break': 'never-said'}]}))
+        config.chmod(0o600)
+        self.assertIsNone(self.reply("I'm back.", restarted=False))
+        self.assertIsNone(self.action('spawn-guard'))
+
+    def test_reply_hooks_and_action_hooks_stay_apart(self):
+        with self.assertRaises(store.StoreError):
+            checks.evaluate_action(dict(self.args, id='restart-claim', facts={}))
+        self.assertIsNone(self.reply('Starting it.', held=[{'key': 'brief.md', 'agent': 'Builder'}]))
