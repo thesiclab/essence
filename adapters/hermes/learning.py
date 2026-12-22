@@ -50,6 +50,18 @@ class Turn:
         return self.messages[0]["text"]
 
 
+def used_memory_tool(history, first):
+    """True when Hermes's own memory tool ran after the turn's user row."""
+    for row in reversed(history):
+        if row.get("_row_id") == first:
+            return False
+        if row.get("role") == "assistant" and any(
+                isinstance(call, dict) and (call.get("function") or {}).get("name") == "memory"
+                for call in row.get("tool_calls") or ()):
+            return True
+    return False
+
+
 def extract_turn(session, user_message, assistant_response, history, user_originated):
     """Read the original typed ask only. Neither API context nor the reply is evidence."""
     user_text, answer = text_only(user_message), text_only(assistant_response)
@@ -134,6 +146,17 @@ def save_explicit(memory, text):
     return Receipt("saved", "explicit_remember")
 
 
+def whole_sentence(span, text):
+    """A span counts only as a whole sentence or line of the user's words, so a partial
+    quote cannot drop a negation or condition ("I prefer" from "I prefer not to ...")."""
+    for match in re.finditer(re.escape(span), text):
+        before, after = text[:match.start()].rstrip(), text[match.end():]
+        if ((not before or before[-1] in ".!?:" or "\n" in text[len(before):match.start()])
+                and (not after.strip() or after[0] == "\n" or span[-1] in ".!?" and after[0].isspace())):
+            return True
+    return False
+
+
 def settle_proposal(store, proposal):
     review = store.call("proposal.review", proposalId=proposal)
     if not review["changes"] or any(change["reason"].startswith("Suggested ") for change in review["changes"]):
@@ -169,6 +192,12 @@ def _synthesize(store, profile, turn, route):
     proposal = store.call("proposal.prepare", messages=[{"role": "user", "text": turn.user_text}], **base)
     try:
         response = route.ask(turn.user_text)
+    except PermissionError:
+        # Hermes refused the plugin's route override (plugins.entries.essence.llm).
+        return Receipt("refused", "route_override")
+    except ValueError:
+        # Hermes parsed JSON that does not fit the schema.
+        return Receipt("failed", "invalid_output")
     except Exception:
         return Receipt("failed", "model_transport")
     if not isinstance(response, dict) or response.keys() != {"fact"}:
@@ -183,7 +212,7 @@ def _synthesize(store, profile, turn, route):
     span = fact["span"]
     if not span or span != span.strip() or len(span) > 500 or any(c in span for c in "\r\n"):
         return Receipt("failed", "invalid_output")
-    if span not in turn.user_text:
+    if not whole_sentence(span, turn.user_text):
         return Receipt("refused", "unsupported_span")
     request = json.loads(proposal["prompt"])
     target = next(item for item in request["targets"] if item["sectionId"] == SECTIONS[fact["category"]])

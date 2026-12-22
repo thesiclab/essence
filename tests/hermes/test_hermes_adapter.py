@@ -233,3 +233,40 @@ class NativeEssence(unittest.TestCase):
             receipt = plugin.learn(turn, None, memory)
         self.assertEqual((receipt.outcome, receipt.reason), ("proposed", "native_memory_review"))
         self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
+
+    def test_remember_already_saved_by_the_agent_is_not_written_twice(self):
+        plugin = self.agent("atlas")
+        history = [{"role": "user", "_row_id": 4, "content": "Remember this: PEAR-17"},
+                   {"role": "assistant", "_row_id": 5, "content": "",
+                    "tool_calls": [{"function": {"name": "memory", "arguments": "{}"}}]},
+                   {"role": "tool", "_row_id": 6, "content": "{}"},
+                   {"role": "assistant", "_row_id": 7, "content": "Saved."}]
+        turn = extract_turn("s1", "Remember this: PEAR-17", "Saved.", history, lambda _: True)
+        self.assertTrue(essence.used_memory_tool(history, turn.first))
+        self.assertFalse(essence.used_memory_tool(history[:1] + history[3:], turn.first))
+
+        def native_tool(**_):
+            raise AssertionError("Hermes already saved this ask")
+
+        with patch.dict(sys.modules, {"tools.memory_tool": SimpleNamespace(memory_tool=native_tool)}):
+            receipt = plugin.learn(turn, None, object(), True)
+        self.assertEqual((receipt.outcome, receipt.reason), ("nothing_to_learn", "saved_by_hermes"))
+
+    def test_a_partial_quote_cannot_drop_a_negation(self):
+        plugin = self.agent("atlas")
+        text = "I prefer short updates except on Fridays."
+        turn = Turn("s1", 1, 2, [{"role": "user", "text": text}])
+        route = ModelRoute("test", "test", lambda _: {
+            "fact": {"category": "preference", "kind": "change", "span": "I prefer short updates"}})
+        self.assertEqual(plugin.learn(turn, route).reason, "unsupported_span")
+        self.assertNotIn("I prefer short updates", plugin.store.read("portrait")["text"])
+
+    def test_register_works_with_hermes_memory_collector(self):
+        from plugins.memory import _ProviderCollector
+
+        collector = _ProviderCollector("essence")
+        with patch("hermes_cli.config.load_config_readonly", return_value={}), \
+                patch.object(_ProviderCollector, "register_hook", lambda *_, **__: None):
+            essence.register(collector)
+        self.assertIsInstance(collector.provider, essence.Essence)
+        self.assertEqual(collector.provider._llm._plugin_id, "essence")

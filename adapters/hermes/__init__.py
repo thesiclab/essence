@@ -9,7 +9,8 @@ from threading import Lock
 
 from agent.memory_provider import MemoryProvider
 
-from .learning import Receipt, active_model_route, explicit_text, extract_turn, save_explicit, synthesize
+from .learning import (Receipt, active_model_route, explicit_text, extract_turn, save_explicit, synthesize,
+                       used_memory_tool)
 from .store import CORE_BUDGET, KINDS, SKETCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection, text_only, utf8_prefix
 
 log = logging.getLogger(__name__)
@@ -119,8 +120,9 @@ class Essence(MemoryProvider):
         if turn is not None:
             text = explicit_text(turn)
             route = None if text is not None else active_model_route(agent, self._llm)
+            handled = text is not None and used_memory_tool(conversation_history, turn.first)
             with self._lock:
-                self._pending[session_id] = (turn_id, turn, route, getattr(agent, "_memory_store", None))
+                self._pending[session_id] = (turn_id, turn, route, getattr(agent, "_memory_store", None), handled)
 
     def settle(self, session_id, turn_id, completed=False, failed=False, interrupted=False, **_):
         with self._lock:
@@ -137,12 +139,16 @@ class Essence(MemoryProvider):
                 self._executor = DaemonThreadPoolExecutor(max_workers=1, thread_name_prefix="essence")
             self._executor.submit(copy_context().run, self.learn, *pending[1:])
 
-    def learn(self, turn, route, memory=None):
+    def learn(self, turn, route, memory=None, handled=False):
         try:
             if (text := explicit_text(turn)) is not None:
-                receipt = save_explicit(memory, text)
+                # The agent already used Hermes's memory tool for this ask. Never write it twice.
+                receipt = Receipt("nothing_to_learn", "saved_by_hermes") if handled else save_explicit(memory, text)
+            elif route is None:
+                # MoA and agent-as-provider runtimes cannot serve a tool-free side request.
+                receipt = Receipt("refused", "route_unavailable")
             else:
-                receipt = synthesize(self.store, self.profile, turn, route) if route else Receipt("failed", "route_unavailable")
+                receipt = synthesize(self.store, self.profile, turn, route)
         except Exception:
             # Exception text, including transport diagnostics, can contain chat or credentials.
             receipt = Receipt("failed", "internal")
@@ -225,7 +231,14 @@ def register(ctx):
 
     settings = ((load_config_readonly().get("memory") or {}).get("essence") or {})
     hosted = os.environ.get(HOST_PROCESS_ENV) == "1"
-    ctx.register_memory_provider(Essence(settings, hosted=hosted, llm=None if hosted else ctx.llm))
+    llm = None
+    if not hosted:
+        # Hermes 1.0.5 gives a memory provider's register() a collector without ``ctx.llm``.
+        # This is the same host facade, bound to this plugin's id and its plugins.entries trust policy.
+        from agent.plugin_llm import PluginLlm
+
+        llm = PluginLlm(plugin_id="essence")
+    ctx.register_memory_provider(Essence(settings, hosted=hosted, llm=llm))
     if not hosted:
         ctx.register_hook("pre_llm_call", _remember)
         ctx.register_hook("post_compaction", _refresh)
