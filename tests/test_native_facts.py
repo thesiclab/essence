@@ -51,21 +51,23 @@ class Facts(unittest.TestCase):
     def test_remember_this_saves_the_exact_words_once_and_hides_them_from_the_model(self):
         words = 'Deploys go out from `main` only:  ask   Rosa first.'
         messages = [dict(role='user', text=f'Remember this: {words}'), dict(role='assistant', text='Saved.')]
-        source = self.source(2)
-        self.assertEqual(self.ok('learning.remember', source=source, messages=messages)['saved'], 1)
-        self.assertEqual(self.ok('learning.remember', source=source, messages=messages)['saved'], 0)
+        entries = [dict(source=self.source(1), text=messages[0]['text']),
+                   dict(source=self.source(1), text='Thanks, that is all.')]
+        self.assertEqual(self.ok('learning.remember', entries=entries)['saved'], 1)
+        self.assertEqual(self.ok('learning.remember', entries=entries)['saved'], 0)
         self.assertEqual(self.portrait().count('- Deploys go out from `main` only: ask Rosa first.\n'), 1)
         listed = self.ok('proposal.list', profileId='demo')['items']
         self.assertEqual((listed[0]['status'], listed[0]['labels']), ('approved', ['change']))
         undo = self.ok('history.list', profileId='demo')['items'][0]['transactionId']
         self.ok('history.undo', transactionId=undo)
         self.assertNotIn('ask Rosa', self.portrait())
+        self.assertEqual(self.ok('learning.remember', entries=entries)['saved'], 0)  # undone stays undone
         # The model never sees the message, and cannot learn it a second time.
         prompt, reply = self.run_facts(messages, lambda p: [self.fact(0, words)])
         self.assertNotIn(words, json.dumps(prompt))
         self.assertEqual(reply['result']['factsSkipped'], [{'fact': 0, 'reason': 'saved as remember this'}])
-        self.assertEqual(self.ok('learning.remember', source=self.source(1),
-                                 messages=[dict(role='user', text='remember this')])['saved'], 0)
+        self.assertEqual(self.ok('learning.remember', entries=[dict(source=self.source(1), text='remember this')])
+                         ['saved'], 0)
 
     def test_each_fact_quotes_its_own_user_message_once(self):
         messages = [dict(role='user', text='The orchard app ships on Friday. Thanks!'),
@@ -172,8 +174,7 @@ class Facts(unittest.TestCase):
 
     def test_memory_the_agent_repeats_is_left_out_of_the_model_view(self):
         recalled = 'The bakery order runs every Friday morning at six.'
-        messages = [dict(role='user', text='Remember this: ' + recalled), dict(role='assistant', text='Saved.')]
-        self.ok('learning.remember', source=self.source(2), messages=messages)
+        self.ok('learning.remember', entries=[dict(source=self.source(1), text='Remember this: ' + recalled)])
         turn = [dict(role='user', text='What runs on Friday?'),
                 dict(role='assistant', text=f'Your notes say: {recalled} I also moved the oven landscape to now.')]
         prompt, reply = self.run_facts(turn, lambda p: [self.fact(1, recalled)])

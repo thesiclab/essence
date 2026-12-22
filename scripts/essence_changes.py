@@ -252,17 +252,23 @@ def held(r):
 
 
 def remember(args):
-    """Save each "remember this" message of a range as the person's exact words, without a model."""
-    schema.source(args['source'])
-    schema.check_messages(args['messages'])
+    """Save each user message that starts with "remember this" as the person's exact words, without a model.
+    entries: [{"source", "text"}], one per user message, each with a source of its own (one journal entry).
+    A message saved before, even one undone since, is never saved again."""
+    entries = args['entries']
+    schema.require(isinstance(entries, list) and 1 <= len(entries) <= 128)
+    for entry in entries:
+        schema.fields(entry, ('source', 'text'))
+        schema.source(entry['source'])
+    schema.check_messages([{'role': 'user', 'text': e['text']} for e in entries])
     saved = refused = 0
     with transaction(args, create=True) as (root, db, identity, _):
         history = History(db, identity)
-        for number, message in enumerate(args['messages']):
-            text = facts.explicit_text(message['text']) if message['role'] == 'user' else None
+        for entry in entries:
+            text = facts.explicit_text(entry['text'])
             if text is None:
                 continue
-            source = fact_source(args['source'], 'remember', number)
+            source = fact_source(entry['source'], 'remember', 0)
             if history.match(source)[1] is not None:
                 continue
             span = ' '.join(text.split())
@@ -271,7 +277,7 @@ def remember(args):
             snapshot = proposal.base(root, request, proposal.selected(request))
             if facts.duplicate(span, snapshot.target_text('portrait', facts.REMEMBER_SECTION)):
                 continue
-            snapshot.payload([{'role': 'user', 'text': message['text']}])
+            snapshot.payload([{'role': 'user', 'text': entry['text']}])
             edit = {'documentId': 'portrait', 'sectionId': facts.REMEMBER_SECTION, 'reason': facts.REMEMBERED,
                     'baseHash': learning.target_hash(snapshot.request_hash, 'portrait', facts.REMEMBER_SECTION),
                     'append': span}
@@ -279,12 +285,12 @@ def remember(args):
                 learning.checked_edits([edit], snapshot.targets, snapshot.request_hash, True)
                 outcome = learning.render(snapshot, [edit], proposal.known_texts(root))
             except (schema.Invalid, learning.Refused):
-                refused += 1  # Too long, or it looks planted. Never saved, never sent anywhere.
+                refused += 1  # Too long, or it looks planted. Never saved.
                 continue
             event = dict(kind='record', proposalId=opaque(), model=request['model'], source=source,
-                         snapshotId=snapshot.id, requestHash=snapshot.request_hash, outputHash=schema.digest(
-                             schema.encoded(span)), schemaVersion=2, targets=snapshot.targets, edits=[edit],
-                         suggestions=[], skipped=[], warnings=[], remembered=True)
+                         snapshotId=snapshot.id, requestHash=snapshot.request_hash,
+                         outputHash=schema.digest(schema.encoded(span)), schemaVersion=2, targets=snapshot.targets,
+                         edits=[edit], suggestions=[], skipped=[], warnings=[], remembered=True)
             commit_record(root, db, identity, history, event)
             _, after = outcome.changes['portrait']
             data = after.encode()
@@ -499,7 +505,7 @@ OPERATIONS = {
     'proposal.approve': operation(lambda a: decide(a, 'approve'), PID),
     'proposal.reject': operation(lambda a: decide(a, 'reject'), PID),
     'proposal.recover': operation(recover),
-    'learning.remember': operation(remember, ('source', 'messages')),
+    'learning.remember': operation(remember, ('entries',)),
     'learning.pendingFacts': operation(lambda a: pending_list(a), ('profileId',)),
     'history.list': operation(lambda a: listing(a, True), ('profileId',), PAGE),
     'history.previewUndo': operation(lambda a: undo(a, True), TID),
