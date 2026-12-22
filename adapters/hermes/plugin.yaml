@@ -11,6 +11,7 @@ config_keys:
   - memory.essence
 provides_tools:
   - essence_read
+  - essence_learned
   - essence_note
   - essence_identity
 provides_hooks:

@@ -24,7 +24,7 @@ known_issues:
   - Hermes allows one external memory provider per agent. Built-in memory stays on.
   - In isolated plugin-host mode, recall and notes work, but automatic learning is off.
 capabilities:
-  provides_tools: [essence_read, essence_note, essence_identity]
+  provides_tools: [essence_read, essence_learned, essence_note, essence_identity]
   provides_hooks: [post_compaction, pre_llm_call, post_llm_call, on_session_end]
   provides_middleware: []
   requires_env: []
