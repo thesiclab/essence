@@ -9,7 +9,7 @@ from threading import Lock
 
 from agent.memory_provider import MemoryProvider
 
-from .learning import (Receipt, active_model_route, explicit_text, extract_turn, save_explicit, synthesize,
+from .learning import (Receipt, active_model_route, decide, explicit_text, extract_turn, save_explicit, synthesize,
                        used_memory_tool)
 from .provenance import learned, sources
 from .store import (CORE_BUDGET, KINDS, LEARNED_BUDGET, SKETCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection,
@@ -189,6 +189,25 @@ class Essence(MemoryProvider):
         with self._lock:
             self._generation += 1
 
+    def command(self, raw_args):
+        """``/essence approve <id>`` or ``/essence reject <id>``, typed by the person, never a model tool."""
+        words = raw_args.split()
+        if len(words) != 2 or words[0] not in ("approve", "reject"):
+            return ("Usage: /essence approve <id> or /essence reject <id>. "
+                    "Ask your agent what Essence learned to see the ids.")
+        if not hasattr(self, "store"):
+            from hermes_constants import get_hermes_home
+
+            self.initialize("", hermes_home=get_hermes_home())
+        try:
+            result = decide(self.store, self.profile, words[1], words[0])
+        except EssenceError as exc:
+            return f"Essence could not {words[0]} {words[1]}: {exc}"
+        if result["status"] == "approved":
+            self.changed()
+            return f"Approved {words[1]}. It is in the portrait now."
+        return f"Rejected {words[1]}. The portrait is unchanged."
+
     def get_tool_schemas(self):
         return [{"name": name, "description": description, "parameters": {
             "type": "object", "properties": properties, "required": required, "additionalProperties": False,
@@ -266,10 +285,13 @@ def register(ctx):
         from agent.plugin_llm import PluginLlm
 
         llm = PluginLlm(plugin_id="essence")
-    ctx.register_memory_provider(Essence(settings, hosted=hosted, llm=llm))
+    provider = Essence(settings, hosted=hosted, llm=llm)
+    ctx.register_memory_provider(provider)
     if not hosted:
         ctx.register_hook("pre_llm_call", _remember)
         ctx.register_hook("post_compaction", _refresh)
+        ctx.register_command("essence", provider.command, description="Approve or reject what Essence learned",
+                             args_hint="approve|reject <id>")
         if settings.get("learning", True):
             ctx.register_hook("post_llm_call", _capture)
             ctx.register_hook("on_session_end", _settle)

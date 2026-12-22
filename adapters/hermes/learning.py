@@ -189,6 +189,49 @@ def settle_proposal(store, proposal):
     return Receipt("failed", "invalid_protocol", "proposal.approve", proposal)
 
 
+def decide(store, profile, proposal, action):
+    """Apply the person's typed approve or reject. Approving after the portrait changed applies the
+    same reviewed lines to the current portrait as a replacement proposal for the same source."""
+    review = store.call("proposal.review", proposalId=proposal)
+    if review["source"]["profileId"] != profile:
+        raise EssenceError("No such proposal in this profile.")
+    if action == "reject":
+        return store.call("proposal.reject", proposalId=proposal)
+    if review["status"] == "pending":
+        try:
+            return store.call("proposal.approve", proposalId=proposal)
+        except EssenceError as exc:
+            if exc.code != "conflict":
+                raise
+    elif review["status"] == "approved":
+        return {"proposalId": proposal, "status": "approved"}
+    current = store.call("proposal.status", source=review["source"])
+    if current["status"] == "approved":
+        return {"proposalId": current["proposalId"], "status": "approved"}
+    changes = review["changes"]
+    if any(change["documentId"] != "portrait" or change["before"] or not change["after"].startswith("- ")
+           for change in changes):
+        raise EssenceError("This proposal changes existing text. Ask for it again in a new message.")
+    sections = list(dict.fromkeys(change["sectionId"] for change in changes))
+    base = {"source": review["source"], "model": review["model"], "schemaVersion": 2,
+            "targets": [{"documentId": "portrait", "sectionId": section} for section in sections]}
+    spans = [change["after"][2:] for change in changes]
+    prepared = store.call("proposal.prepare", messages=[{"role": "user", "text": "\n".join(spans)}], **base)
+    request = json.loads(prepared["prompt"])
+    targets = {item["sectionId"]: item for item in request["targets"]}
+    edits = [{"documentId": "portrait", "sectionId": change["sectionId"], "reason": change["reason"],
+              "baseHash": targets[change["sectionId"]]["baseHash"], "append": span}
+             for change, span in zip(changes, spans)
+             if not any(line.removeprefix("- ").strip() == span
+                        for line in targets[change["sectionId"]]["text"].splitlines())]
+    output = json.dumps({"schemaVersion": 2, "requestHash": request["requestHash"], "edits": edits}, ensure_ascii=False)
+    if review["status"] == "pending":
+        store.call("proposal.reject", proposalId=proposal)
+    replacement = store.call("proposal.record", snapshotId=prepared["snapshotId"], output=output,
+                             retryRejected=True, **base)
+    return store.call("proposal.approve", proposalId=replacement["proposalId"])
+
+
 def synthesize(store, profile, turn, route):
     try:
         return _synthesize(store, profile, turn, route)

@@ -300,12 +300,61 @@ class NativeEssence(unittest.TestCase):
     def test_register_works_with_hermes_memory_collector(self):
         from plugins.memory import _ProviderCollector
 
-        collector = _ProviderCollector("essence")
+        collector, commands = _ProviderCollector("essence"), {}
         with patch("hermes_cli.config.load_config_readonly", return_value={}), \
-                patch.object(_ProviderCollector, "register_hook", lambda *_, **__: None):
+                patch.object(_ProviderCollector, "register_hook", lambda *_, **__: None), \
+                patch.object(_ProviderCollector, "register_command", create=True,
+                             new=lambda _, name, handler, **__: commands.setdefault(name, handler)):
             essence.register(collector)
         self.assertIsInstance(collector.provider, essence.Essence)
         self.assertEqual(collector.provider._llm._plugin_id, "essence")
+        self.assertEqual(commands, {"essence": collector.provider.command})
+        self.assertNotIn("essence", [schema["name"] for schema in collector.provider.get_tool_schemas()])
+
+    def suggest(self, plugin, text, first=1):
+        turn = Turn("s1", first, first + 1, [{"role": "user", "text": text}])
+        route = ModelRoute("test", "test", lambda _: {"fact": {"category": "project", "kind": "change", "span": text}})
+        receipt = plugin.learn(turn, route)
+        self.assertEqual(receipt.outcome, "proposed")
+        return receipt.proposal
+
+    def test_typed_approve_applies_a_suggested_fact(self):
+        plugin = self.agent("atlas")
+        text = "The orchard app ships on Friday."
+        proposal = self.suggest(plugin, text)
+        self.assertNotIn(text, plugin.store.read("portrait")["text"])
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertIn(f"- {text}", plugin.store.read("portrait")["text"])
+        self.assertIn(text, plugin.remember("next-session", "", is_first_turn=True))
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertEqual(plugin.store.read("portrait")["text"].count(text), 1)
+
+    def test_typed_reject_keeps_the_portrait(self):
+        plugin = self.agent("atlas")
+        original = plugin.store.read("portrait")["text"]
+        text = "The orchard app ships on Friday."
+        proposal = self.suggest(plugin, text)
+        self.assertIn("Rejected", plugin.command(f"reject {proposal}"))
+        self.assertEqual(plugin.store.read("portrait")["text"], original)
+        self.assertEqual(self.tool(plugin, "essence_learned", proposalId=proposal)["outcome"], "refused")
+        self.assertIn("Usage", plugin.command("approve"))
+        # The person can change their mind: a later approve applies the same line once.
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertEqual(plugin.store.read("portrait")["text"].count(text), 1)
+
+    def test_approve_after_the_portrait_changed_keeps_both_edits(self):
+        plugin = self.agent("atlas")
+        first, second = "The orchard app ships on Friday.", "The pear API needs a token."
+        one, two = self.suggest(plugin, first), self.suggest(plugin, second, first=3)
+        self.assertIn("Approved", plugin.command(f"approve {one}"))
+        self.set_identity(plugin, "I am Atlas.")
+        self.assertIn("Approved", plugin.command(f"approve {two}"))
+        portrait = plugin.store.read("portrait")["text"]
+        self.assertEqual((portrait.count(first), portrait.count(second)), (1, 1))
+        self.assertIn("I am Atlas.", portrait)
+        self.assertEqual(self.tool(plugin, "essence_learned")["items"][0]["outcome"], "saved")
+        self.assertIn("Approved", plugin.command(f"approve {two}"))
+        self.assertEqual(plugin.store.read("portrait")["text"].count(second), 1)
 
     def test_learning_view_keeps_the_diff_when_its_source_goes_away(self):
         plugin = self.agent("atlas")

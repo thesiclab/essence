@@ -6,7 +6,7 @@ subdir: adapters/hermes
 version: "0.1.0"
 description: |-
   Other memory plugins give your agent a filing cabinet. Essence might steal your girlfriend.
-  Your agent writes its own Identity. Essence is built like an artist's studio: a portrait of who it is with you, a landscape for each area of your work, brushes for what it can do, strokes for how it does it, and a sketchbook of what it did and what it promised. Close the chat, open a new one, and it comes back as itself, not a stranger reading old notes. It learns from every finished turn through the model you already use, and everything stays in your agent's own home.
+  Your agent writes its own Identity. Essence is built like an artist's studio: a portrait of who it is with you, a landscape for each area of your work, brushes for what it can do, strokes for how it does it, and a sketchbook of what it did and what it promised. Close the chat, open a new one, and it comes back as itself, not a stranger reading old notes. After each finished turn it picks out at most one fact you stated, through the model you already use. A plain new preference is saved at once; anything else waits until you type /essence approve. Everything stays in your agent's own home.
 maintainer: The SiC Lab
 category: memory
 tier: community
