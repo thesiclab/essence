@@ -35,7 +35,7 @@ class Turns(unittest.TestCase):
 
 class NativeEssence(unittest.TestCase):
     def setUp(self):
-        self.temp = TemporaryDirectory(dir=Path.home())
+        self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 

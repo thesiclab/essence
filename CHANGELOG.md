@@ -14,6 +14,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 - `browse.search` (`localSearch: 1`): exact words, names or IDs across the portrait, landscapes and sketchbook. Each hit gives the file, heading, line number and the matching line, up to 240 characters. Matches that disagree are all returned. Pages of 12 with `nextCursor`.
 - `learning.recordHostReceipt` and `learning.hostReceipts`: a host that writes an explicit note to its own memory records the message range and outcome, never the text, so it can show where the note came from. Pages of 8.
 
+### Changed
+
+- On Linux, Essence refuses a store when a folder above it has a default ACL that lets someone else write. 3.9.1 opened it. The error names the folder (#50).
+
 ### Fixed
 
 - Essence keeps new memory files private and fixes loose permissions on files you own instead of turning memory off. It reports each fix and names the path and reason when it cannot safely open the store.
