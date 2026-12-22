@@ -1,7 +1,7 @@
-# Set sha and replace PIN in the GitHub URLs with the reviewed public release commit before submission.
 name: essence
 title: Essence for Hermes
 repo: https://github.com/thesiclab/essence
+sha: 64b3521957903707e93ab570681f6832b0dbf970
 subdir: adapters/hermes
 version: "0.1.0"
 description: |-
@@ -12,13 +12,13 @@ category: memory
 tier: community
 platforms: [linux]
 requires_hermes: ">=1.0.5,<=1.0.8"
-docs_url: https://github.com/thesiclab/essence/blob/PIN/adapters/hermes/README.md
-image: https://raw.githubusercontent.com/thesiclab/essence/PIN/catalog/assets/essence-banner.png
+docs_url: https://github.com/thesiclab/essence/blob/64b3521957903707e93ab570681f6832b0dbf970/adapters/hermes/README.md
+image: https://raw.githubusercontent.com/thesiclab/essence/64b3521957903707e93ab570681f6832b0dbf970/catalog/assets/essence-banner.png
 screenshots:
-  - https://raw.githubusercontent.com/thesiclab/essence/PIN/catalog/assets/essence-identity.png
-  - https://raw.githubusercontent.com/thesiclab/essence/PIN/catalog/assets/essence-landscape.png
-  - https://raw.githubusercontent.com/thesiclab/essence/PIN/catalog/assets/essence-sketchbook.png
-  - https://raw.githubusercontent.com/thesiclab/essence/PIN/catalog/assets/essence-recall.png
+  - https://raw.githubusercontent.com/thesiclab/essence/64b3521957903707e93ab570681f6832b0dbf970/catalog/assets/essence-identity.png
+  - https://raw.githubusercontent.com/thesiclab/essence/64b3521957903707e93ab570681f6832b0dbf970/catalog/assets/essence-landscape.png
+  - https://raw.githubusercontent.com/thesiclab/essence/64b3521957903707e93ab570681f6832b0dbf970/catalog/assets/essence-sketchbook.png
+  - https://raw.githubusercontent.com/thesiclab/essence/64b3521957903707e93ab570681f6832b0dbf970/catalog/assets/essence-recall.png
 readme: true
 known_issues:
   - Hermes allows one external memory provider per agent. Built-in memory stays on.
