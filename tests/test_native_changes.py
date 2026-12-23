@@ -3,6 +3,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,7 @@ class Changes(unittest.TestCase):
         self.assertNotEqual(undone['transactionId'], tid)
         self.assertEqual([t['kind'] for t in self.history()], ['undo', 'approve'])
         self.assertEqual(self.original, self.doc.read_bytes())
-        self.assertEqual(self.doc.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.doc.stat().st_mode & 0o777, 0o640)
         self.assertFalse(self.stamp.exists())
         self.assertEqual(self.ok('proposal.cursors', **self.key)['accepted'], [args['source']])
         self.assertEqual(self.call('history.undo', transactionId=tid)['error']['code'], 'conflict')
@@ -115,7 +116,6 @@ class Changes(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux POSIX access ACL')
     def test_same_mode_acl_change_invalidates_staged_proposal(self):
-        import struct
         absent_id = 0xffffffff
         # An extra named entry with no permissions: no access is granted by this test.
         entries = [(1,6,absent_id), (2,0,os.getuid()+1), (4,4,absent_id), (16,4,absent_id), (32,0,absent_id)]
@@ -126,6 +126,94 @@ class Changes(unittest.TestCase):
         os.removexattr(self.doc, 'system.posix_acl_access')
         self.assertEqual(self.doc.stat().st_mode, mode)
         self.assertEqual(self.call('proposal.approve', proposalId=pid)['error']['code'], 'conflict')
+        self.assertEqual(self.doc.read_bytes(), self.original)
+
+    def test_policy_change_during_a_save_is_refused_and_kept(self):
+        # The same mode with the ACL removed: once after staging, once right before the exchange.
+        hooks = {'staged': '''original = j.publish
+def change(db, name, raw):
+    original(db, name, raw)
+    if name == j.JOURNAL:
+        drop('../portrait.md', db)
+j.publish = change''', 'exchange': '''original = j.exchange
+def change(src_fd, src, dst_fd, dst):
+    j.exchange = original
+    drop(src, src_fd)
+    original(src_fd, src, dst_fd, dst)
+j.exchange = change'''}
+        drop = '''def drop(name, folder):
+    fd = os.open(name, os.O_RDONLY, dir_fd=folder)
+    os.removexattr(fd, 'system.posix_acl_access')
+    os.close(fd)
+'''
+        for i, (point, hook) in enumerate(hooks.items(), 1):
+            with self.subTest(point=point):
+                protocol.grant_read(self, self.doc)
+                pid = self.record(**self.stage_args(i))
+                error = self.hooked_approve(pid, drop + hook)['error']
+                self.assertEqual(error['code'], 'conflict')
+                self.assertIn('access permissions', error['message'])
+                self.assertEqual(self.doc.read_bytes(), self.original)
+                self.assertEqual(protocol.policy(self.doc)[0], 0o640)
+                self.assertNotIn('system.posix_acl_access', protocol.policy(self.doc)[3])
+                if point == 'staged':  # Nothing was exchanged, so no staged copy stays behind.
+                    self.assertEqual(list((self.root/'.essence-state').glob('held-*')), [])
+
+    def test_failed_journal_write_drops_staged_copies_unless_recovery_needs_them(self):
+        pid = self.record(**self.stage_args(1))
+        state = self.root/'.essence-state'
+        for renamed in (False, True):
+            with self.subTest(renamed=renamed):
+                reply = self.hooked_approve(pid, f'''original = j.publish
+def fail(db, name, raw):
+    if name != j.JOURNAL or {renamed}:
+        original(db, name, raw)
+    if name == j.JOURNAL:
+        raise OSError(28, 'synthetic full disk')
+j.publish = fail''')
+                self.assertEqual(reply['error']['code'], 'io_error')
+                self.assertEqual((state/'pending.json').exists(), renamed)
+                self.assertEqual(bool(list(state.glob('held-*'))), renamed)
+        self.assertTrue(self.ok('proposal.recover')['recovered'])
+        self.assertEqual(self.doc.read_bytes(), self.original)
+        self.ok('proposal.approve', proposalId=pid)
+
+    def test_change_caught_right_before_the_exchange_leaves_no_staged_copy(self):
+        pid = self.record(**self.stage_args(1))
+        reply = self.hooked_approve(pid, '''original = j.move
+def change(root, db, event, rollback):
+    if not rollback:
+        with os.fdopen(os.open('portrait.md', os.O_WRONLY|os.O_APPEND, dir_fd=root), 'ab') as f:
+            f.write(b'Editor note.')
+    original(root, db, event, rollback)
+j.move = change''')
+        self.assertEqual(reply['error']['code'], 'conflict')
+        self.assertEqual(self.doc.read_bytes(), self.original+b'Editor note.')
+        self.assertEqual(list((self.root/'.essence-state').glob('held-*')), [])
+
+    def test_staged_copy_sits_in_an_owner_only_folder(self):
+        # The staged copy carries the shared file's own policy. The folder keeps others out.
+        protocol.grant_read(self, self.doc)
+        pid = self.record(**self.stage_args(1))
+        state = self.root/'.essence-state'
+        key = 'system.posix_acl_access'
+        absent_id = 0xffffffff
+
+        def grant(perm):
+            entries = [(1, 7, absent_id), (2, perm, os.getuid()+1), (4, 0, absent_id), (16, perm, absent_id),
+                       (32, 0, absent_id)]
+            os.setxattr(state, key, struct.pack('<I', 2) + b''.join(struct.pack('<HHI', *e) for e in entries))
+
+        for loosen in (lambda: state.chmod(0o755), lambda: grant(5)):
+            loosen()
+            self.crash('proposal.approve', {'proposalId': pid}, 'before')
+            self.assertEqual(state.stat().st_mode & 0o777, 0o700)  # The group bits are the ACL mask.
+            self.assertTrue(list(state.glob('held-*-portrait')))
+            self.ok('proposal.recover')
+        staged = set(state.glob('held-*'))
+        grant(7)
+        self.assertEqual(self.call('proposal.approve', proposalId=pid)['error']['code'], 'unsafe_store')
+        self.assertEqual(set(state.glob('held-*')), staged)
         self.assertEqual(self.doc.read_bytes(), self.original)
 
     def test_displaced_descriptor_save_is_restored_before_commit(self):
@@ -213,7 +301,7 @@ j.swap = stop''')
         self.assertEqual(self.doc.read_bytes(), self.original)
         self.assertEqual(self.history(), [])
 
-    def test_replacement_is_private_and_preserves_xattrs_owner_and_group(self):
+    def test_replacement_preserves_mode_xattrs_owner_and_group(self):
         key = 'user.essence-test'
         if sys.platform == 'darwin':
             subprocess.run(['xattr', '-w', key, 'private-note', self.doc], check=True)
@@ -224,7 +312,7 @@ j.swap = stop''')
         self.ok('proposal.approve', proposalId=self.record(**self.stage_args(1)))
         replaced = self.doc.stat()
         self.assertEqual((replaced.st_uid, replaced.st_gid, replaced.st_mode & 0o777),
-                         (original.st_uid, original.st_gid, 0o600))
+                         (original.st_uid, original.st_gid, 0o640))
         note = (subprocess.check_output(['xattr', '-p', key, self.doc]).strip() if sys.platform == 'darwin'
                 else os.getxattr(self.doc, key))
         self.assertEqual(note, b'private-note')
@@ -321,6 +409,26 @@ runpy.run_path(sys.argv[3],run_name='__main__')'''
         self.assertTrue(self.ok('proposal.recover')['recovered'])
         self.assertEqual((self.doc.read_bytes(), self.stamp.read_bytes()), (applied,stamp))
         self.assertEqual([t['kind'] for t in self.history()], ['approve'])
+
+    def test_interrupted_apply_and_undo_keep_the_access_policy(self):
+        protocol.grant_read(self, self.doc)
+        before = protocol.policy(self.doc)
+        pid = self.record(**self.stage_args(1))
+        for point in ('before', 'after'):
+            self.crash('proposal.approve', {'proposalId': pid}, point)
+            self.assertEqual(protocol.policy(self.doc), before)
+            self.assertTrue(self.ok('proposal.recover')['recovered'])
+            self.assertEqual((self.doc.read_bytes(), protocol.policy(self.doc)), (self.original, before))
+        self.ok('proposal.approve', proposalId=pid)
+        applied = self.doc.read_bytes()
+        tid = self.history()[0]['transactionId']
+        for point in ('before', 'after'):
+            self.crash('history.undo', {'transactionId': tid}, point)
+            self.assertEqual(protocol.policy(self.doc), before)
+            self.assertTrue(self.ok('proposal.recover')['recovered'])
+            self.assertEqual((self.doc.read_bytes(), protocol.policy(self.doc)), (applied, before))
+        self.ok('history.undo', transactionId=tid)
+        self.assertEqual((self.doc.read_bytes(), protocol.policy(self.doc)), (self.original, before))
 
     def test_recovery_refuses_unknown_user_bytes(self):
         pid = self.record(**self.stage_args(1))

@@ -13,6 +13,13 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 - Essence for Hermes no longer has an upper Hermes version limit: `requires_hermes` is `>=1.0.5` in `adapters/hermes/plugin.yaml` and the catalog entry.
 
+### Fixed
+
+- A portrait or landscape shared with another account through an ACL can be saved again. Learning, review approval, undo and `browse.edit` used to refuse it or cut off the other account's access (#91).
+- A save keeps the file's own mode. A file with mode 0640 no longer ends with mode 0600 (#91).
+- When only the access permissions of a file changed during a save, the refusal says so. It no longer says the store contents changed (#91).
+- A save that is refused before it replaces a file leaves no `held-` copy in `.essence-state` (#91).
+
 ## [3.12.0] - 2026-12-22
 
 ### Added

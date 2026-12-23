@@ -138,6 +138,32 @@ class Learning(unittest.TestCase):
         self.ok('history.undo', transactionId=tx)
         self.assertEqual((self.doc.read_bytes(), self.baking.read_bytes()), (before_portrait, before))
 
+    def check_policy_survives_save_and_undo(self):
+        before, text = protocol.policy(self.baking), self.baking.read_text()
+        addition = '- The timer is green.'
+        reply = self.submit(lambda h: [dict(documentId='landscape:baking', baseHash=h['landscape:baking', None],
+                                            reason='New fact.', append=addition)])
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(protocol.policy(self.baking), before)
+        self.ok('proposal.approve', proposalId=reply['result']['proposalId'])
+        self.assertEqual(self.baking.read_text(), text + addition + '\n')
+        self.assertEqual(protocol.policy(self.baking), before)
+        tx = self.ok('history.list', profileId='demo')['items'][0]['transactionId']
+        self.ok('history.undo', transactionId=tx)
+        self.assertEqual(self.baking.read_text(), text)
+        self.assertEqual(protocol.policy(self.baking), before)
+
+    def test_landscape_shared_through_an_acl_saves_and_undoes_with_the_same_policy(self):
+        protocol.grant_read(self, self.baking)
+        self.assertEqual(protocol.policy(self.baking)[0], 0o640)
+        self.check_policy_survives_save_and_undo()
+
+    def test_landscape_mode_survives_save_and_undo(self):
+        for mode in (0o640, 0o600):
+            with self.subTest(mode=oct(mode)):
+                self.baking.chmod(mode)
+                self.check_policy_survives_save_and_undo()
+
     def test_explicit_heading_append_waits_for_review_and_undo_restores_document(self):
         before = BAKING + '### Timer\n\n- Use a timer.\n\n## Later\n\n- Check the seal.\n'
         self.baking.write_text(before)

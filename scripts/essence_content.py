@@ -1,5 +1,5 @@
 """Browsable memory and bounded context. Only logical document IDs reach the filesystem."""
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import hashlib
 from itertools import islice
 import os
@@ -9,7 +9,7 @@ import secrets
 import stat
 
 import essence_store as store
-from essence_platform import copy_policy, exchange
+from essence_platform import exchange
 from essence_proposal import image
 
 
@@ -344,19 +344,21 @@ def set_terms(content, values):
 
 
 def replace_at(parent, leaf, data, expected, db):
+    from essence_journal import check_policy
     # Exchange rather than replace: a lock-free editor's inode is never
     # unlinked. Keep the displaced inode (including later writes to open FDs).
     if not expected[4] & stat.S_IWUSR:
         store.unsafe(store.path_at(parent, leaf), 'owner is not allowed to write')
     slot = 'previous-landscape-' + secrets.token_hex(16)
-    store.new_file(db, slot, data)
     exchanged = False
     try:
-        with store.fd_at(parent, leaf, os.O_RDONLY) as src, store.fd_at(db, slot, os.O_RDONLY) as dst:
-            copy_policy(src, dst)
-            os.fsync(dst)
+        # No journal here: the copy needs its final mode and ACL before the exchange.
+        with store.fd_at(parent, leaf, os.O_RDONLY) as src:
+            store.new_file(db, slot, data, src)
         staged = image(db, slot, LIMIT['landscape'])[1]
-        if image(parent, leaf, LIMIT['landscape'])[1] != expected:
+        current = image(parent, leaf, LIMIT['landscape'])[1]
+        if current != expected:
+            check_policy(current, expected)
             store.conflict('Landscape changed before saving. Reopen it.')
         os.fsync(db)
         exchange(parent, leaf, db, slot)
@@ -375,12 +377,14 @@ def replace_at(parent, leaf, data, expected, db):
                 exchange(parent, leaf, db, slot)
                 os.fsync(parent)
                 os.fsync(db)
+                check_policy(displaced, expected)
             store.conflict('A concurrent landscape save was retained. Reopen the document.')
         if live != staged:
             store.conflict('The landscape changed during publication. Reopen the document.')
     finally:
         if not exchanged:
-            os.unlink(slot, dir_fd=db)
+            with suppress(FileNotFoundError):
+                os.unlink(slot, dir_fd=db)
 
 
 def browse_create(a):
