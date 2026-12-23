@@ -12,6 +12,7 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 ### Changed
 
 - Essence for Hermes no longer has an upper Hermes version limit: `requires_hermes` is `>=1.0.5` in `adapters/hermes/plugin.yaml` and the catalog entry.
+- The Essence for Hermes README and catalog entry say first that Essence gives an agent an identity, and that Hermes keeps its own memory and Essence works beside it.
 
 ### Fixed
 
