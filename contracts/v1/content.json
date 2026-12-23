@@ -179,7 +179,7 @@
         "userText": "Go on.",
         "facts": { "ended": [{ "id": "Builder", "status": "failed" }] }
       },
-      "result": { "fired": { "id": "unfinished-work", "reason": "Work you started ended since you last reported it: Builder (failed) not named. ..." } }
+      "result": { "fired": { "id": "unfinished-work", "reason": "Work you started ended short since you last reported it: Builder (failed) not named. ..." } }
     },
     {
       "op": "hook.evaluate",

@@ -35,28 +35,22 @@ def _spawn_guard(facts, root):
     return f'{twice} (named by two new agents in one call)' if isinstance(twice, str) else None
 
 
-FINISHED = re.compile(r'\b(?:finished|done|complete[d]?)\b', re.I)
-NOT_FINISHED = re.compile(r"\bnot (?:yet )?finished\b|\b(?:isn't|aren't|wasn't) finished\b", re.I)
-ENDED = {'completed', 'failed', 'cancelled'}
+ENDED_SHORT = {'failed', 'cancelled'}
 
 
 def _unfinished_work(said, facts, reply):
     # The host lists the background agents and jobs the agent started that ended since a reply was last checked.
-    # The reply must name each one and say plainly what is finished and, when one ended short, what is not
-    # finished. The whole reply counts: names are often written as code.
+    # The reply must name each one that failed or was cancelled. What it says about them is not judged: "Builder
+    # finished two of the three files" and a false "Builder finished the parser" look alike. The whole reply
+    # counts: names are often written as code.
     ended = facts.get('ended')
     if not isinstance(ended, list):
         return None
-    items = [x for x in ended if isinstance(x, dict) and isinstance(x.get('id'), str) and x['id'].strip()
-             and x.get('status') in ENDED]
-    if not items:
-        return None
-    missing = [x for x in items if not re.search(r'(?<![\w.-])' + re.escape(x['id'].strip()) + r'(?![\w-])', reply, re.I)]
-    if missing:
-        return ', '.join(f"{x['id']} ({x['status']})" for x in missing) + ' not named'
-    if any(x['status'] != 'completed' for x in items):
-        return None if NOT_FINISHED.search(reply) else 'nothing said to be not finished'
-    return None if FINISHED.search(reply) else 'nothing said to be finished'
+    missing = [f"{x['id']} ({x['status']})" for x in ended
+               if isinstance(x, dict) and isinstance(x.get('id'), str) and x['id'].strip()
+               and x.get('status') in ENDED_SHORT
+               and not re.search(r'(?<![\w.-])' + re.escape(x['id'].strip()) + r'(?![\w-])', reply, re.I)]
+    return ', '.join(missing) + ' not named' if missing else None
 
 
 def _brush_rules(facts, root):
@@ -168,10 +162,9 @@ SHIPPED = {
     'unfinished-work': {
         'kind': 'reply',
         'judge': _unfinished_work,
-        'examples': ['A background agent failed and the reply moves on without saying what is not finished.'],
-        'reason': ('Work you started ended since you last reported it: {hit}. Name each agent or job, and say '
-                   'plainly what is finished and what is not finished. Work that is not finished stays on your open '
-                   'list until it is done or the person drops it.'),
+        'examples': ['A background agent failed and the reply moves on without naming it.'],
+        'reason': ('Work you started ended short since you last reported it: {hit}. Name each agent or job and say '
+                   'what happened to it. It stays on your open list until it is done or the person drops it.'),
     },
     'brush-rules': {
         'kind': 'action',
