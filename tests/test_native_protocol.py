@@ -136,6 +136,13 @@ runpy.run_path(sys.argv[1], run_name='__main__')
         fired = self.call('hook.evaluate', id='spawn-guard', facts=held)['result']['fired']
         self.assertEqual('spawn-guard', fired['id'])
         self.assertEqual('invalid_request', self.call('hook.evaluate', id='spawn-guard')['error']['code'])
+        ended = dict(reply='Next step.', userText='Go.', facts={'ended': [{'id': 'Builder', 'status': 'failed'}]})
+        self.assertEqual('unfinished-work',
+                         self.call('check.evaluate', enabledIds=['unfinished-work'], **ended)['result']['fired']['id'])
+        fired = self.call('hook.evaluate', id='repo-delete', facts={'command': 'gh repo delete a/b'})['result']['fired']
+        self.assertEqual('repo-delete', fired['id'])
+        fired = self.call('hook.evaluate', id='brush-rules', facts={'document': 'landscape:none'})['result']['fired']
+        self.assertIsNone(fired)
 
     def test_release_check_accepts_current_engine(self):
         # The npm publish run gates on this script; it must keep up with capability bumps.

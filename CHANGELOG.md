@@ -4,6 +4,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Three more shipped hooks, on by default and switched like any check: `unfinished-work` catches a reply that does not name work that ended, or does not say plainly what is finished and what is not finished; `brush-rules` checks the store's own `brush-rules.json` after a landscape or brush edit; `repo-delete` refuses a command that deletes a GitHub repository unless the person lists its owner in the store's `repo-delete.json` (empty by default).
+
 ## [3.12.0] - 2026-12-22
 
 ### Added
