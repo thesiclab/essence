@@ -159,6 +159,38 @@ j.exchange = change'''}
                 if point == 'staged':  # Nothing was exchanged, so no staged copy stays behind.
                     self.assertEqual(list((self.root/'.essence-state').glob('held-*')), [])
 
+    def test_failed_journal_write_drops_staged_copies_unless_recovery_needs_them(self):
+        pid = self.record(**self.stage_args(1))
+        state = self.root/'.essence-state'
+        for renamed in (False, True):
+            with self.subTest(renamed=renamed):
+                reply = self.hooked_approve(pid, f'''original = j.publish
+def fail(db, name, raw):
+    if name != j.JOURNAL or {renamed}:
+        original(db, name, raw)
+    if name == j.JOURNAL:
+        raise OSError(28, 'synthetic full disk')
+j.publish = fail''')
+                self.assertEqual(reply['error']['code'], 'io_error')
+                self.assertEqual((state/'pending.json').exists(), renamed)
+                self.assertEqual(bool(list(state.glob('held-*'))), renamed)
+        self.assertTrue(self.ok('proposal.recover')['recovered'])
+        self.assertEqual(self.doc.read_bytes(), self.original)
+        self.ok('proposal.approve', proposalId=pid)
+
+    def test_change_caught_right_before_the_exchange_leaves_no_staged_copy(self):
+        pid = self.record(**self.stage_args(1))
+        reply = self.hooked_approve(pid, '''original = j.move
+def change(root, db, event, rollback):
+    if not rollback:
+        with os.fdopen(os.open('portrait.md', os.O_WRONLY|os.O_APPEND, dir_fd=root), 'ab') as f:
+            f.write(b'Editor note.')
+    original(root, db, event, rollback)
+j.move = change''')
+        self.assertEqual(reply['error']['code'], 'conflict')
+        self.assertEqual(self.doc.read_bytes(), self.original+b'Editor note.')
+        self.assertEqual(list((self.root/'.essence-state').glob('held-*')), [])
+
     def test_staged_copy_sits_in_an_owner_only_folder(self):
         # The staged copy carries the shared file's own policy. The folder keeps others out.
         protocol.grant_read(self, self.doc)

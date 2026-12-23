@@ -57,13 +57,16 @@ def policy_conflict():
     conflict('The access permissions of a file changed. Nothing was saved.')
 
 
-def check_identity(seen, expected):
-    if seen == expected:
-        return
-    # Same file and bytes: only the mode, owner, group or access policy differs.
-    if seen and expected and (seen[:4], seen[7]) == (expected[:4], expected[7]):
+def check_policy(seen, expected):
+    """Refuse by name when the file and its bytes are the same and only the mode, owner or ACL differs."""
+    if seen != expected and seen and expected and (seen[:4], seen[7]) == (expected[:4], expected[7]):
         policy_conflict()
-    conflict()
+
+
+def check_identity(seen, expected):
+    check_policy(seen, expected)
+    if seen != expected:
+        conflict()
 
 
 @contextmanager
@@ -306,6 +309,14 @@ def event_names(db):
     return names
 
 
+def all_staged(db, event):
+    """True while every slot still holds its staged copy, so nothing was exchanged."""
+    try:
+        return all(identity_at(db, slot(event, k), k) == after for k, (_, after) in event['images'].items())
+    except (OSError, StoreError):
+        return False
+
+
 def discard(db, event, kinds):
     """Drop the staged copies of a refused transaction that exchanged nothing."""
     for kind in kinds:
@@ -337,15 +348,15 @@ def commit(root, db, identity, names, event, files, expected=None):
         raw = compact(dict(event, checksum=checksum)).encode()
         if len(raw) > MAX_EVENT:
             raise StoreError('invalid_request', 'The proposal is too large to record.')
+        publish(db, JOURNAL, raw)
     except (OSError, StoreError):
-        discard(db, event, files)
+        # A publish that failed after its rename left a journal. Recovery then needs the copies.
+        if JOURNAL not in os.listdir(db):
+            discard(db, event, files)
         raise
-    publish(db, JOURNAL, raw)
-    moving = False
     try:
         # Both complete images and all intended hashes are durable before the first rename.
         check_roots(root, expected)
-        moving = True
         move(root, db, event, rollback=False)
         publish(db, 'seal-'+name, checksum.encode())
         check_displaced(db, event)
@@ -355,8 +366,9 @@ def commit(root, db, identity, names, event, files, expected=None):
         except FileExistsError:
             conflict()
     except (OSError, StoreError):
+        unused = all_staged(db, event)
         recover(root, db, identity)
-        if not moving:
+        if unused:
             discard(db, event, files)
         raise
     os.fsync(db)

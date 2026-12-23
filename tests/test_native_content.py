@@ -244,6 +244,35 @@ c.browse_edit(json.loads(sys.argv[2]))
                 self.assertEqual(run.returncode, 42)
                 self.assertEqual((path.read_text(), protocol.policy(path)), (left, before))
 
+    def test_edit_names_a_permission_change_made_during_the_save(self):
+        row = self.landscape('orchard', 'pear')
+        path = self.store / 'landscapes/orchard.md'
+        original = path.read_text()
+        program = """
+import json, sys, os
+sys.path.insert(0, sys.argv[1])
+import essence_content as c
+owner, name = (c.store, 'new_file') if sys.argv[3] == 'staging' else (c, 'exchange')
+real = getattr(owner, name)
+def change(*args):
+    setattr(owner, name, real)
+    os.chmod(sys.argv[4], 0o600)
+    return real(*args)
+setattr(owner, name, change)
+try: c.browse_edit(json.loads(sys.argv[2]))
+except c.store.StoreError as error: print(error.code, error)
+"""
+        for point in ('staging', 'exchange'):
+            with self.subTest(point=point):
+                path.chmod(0o640)
+                args = dict(id=row['id'], baseHash=self.ok('browse.read', id=row['id'])['baseHash'],
+                            text='# Draft\n', path=str(self.store))
+                reply = subprocess.check_output([sys.executable, '-IBS', '-c', program, str(ROOT / 'scripts'),
+                                                 json.dumps(args), point, str(path)], text=True)
+                self.assertEqual(reply.strip(),
+                                 'conflict The access permissions of a file changed. Nothing was saved.')
+                self.assertEqual((path.read_text(), path.stat().st_mode & 0o777), (original, 0o600))
+
     def test_filtered_page_refuses_bytes_changed_after_its_digest(self):
         month = self.store / 'sketchbook/2026-12.md'
         month.write_text('pear before\n')
