@@ -31,6 +31,14 @@ def _spawn_guard(facts):
     return f'{twice} (named by two new agents in one call)' if isinstance(twice, str) else None
 
 
+def _wait_for_go(facts):
+    # The host judges the person's recent messages and says whether they gave a go for the work.
+    if facts.get('go') is not False:
+        return None
+    action = facts.get('action')
+    return action if isinstance(action, str) and action else 'this work'
+
+
 SHIPPED = {
     'restart-claim': {
         'kind': 'reply',
@@ -45,6 +53,13 @@ SHIPPED = {
         'examples': ['Starting a second agent on a brief while the first one still runs.'],
         'reason': ('An agent is already working on this: {hit}. Do not start another. Check on the running agent, '
                    'or wait for it to finish.'),
+    },
+    'wait-for-go': {
+        'kind': 'action',
+        'judge': _wait_for_go,
+        'examples': ['Editing files or starting an agent before the person said to go ahead.'],
+        'reason': ('The person has not given a go for this work yet ({hit}). Do not build. Tell the person your plan '
+                   'in a few lines and wait for their go.'),
     },
 }
 

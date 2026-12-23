@@ -228,3 +228,14 @@ class ShippedHooks(unittest.TestCase):
         with self.assertRaises(store.StoreError):
             checks.evaluate_action(dict(self.args, id='restart-claim', facts={}))
         self.assertIsNone(self.reply('Starting it.', held=[{'key': 'brief.md', 'agent': 'Builder'}]))
+
+    def test_wait_for_go_fires_without_a_go_and_not_with_one(self):
+        fired = self.action('wait-for-go', go=False, action='edit app.py')
+        self.assertEqual('wait-for-go', fired['id'])
+        self.assertIn('(edit app.py)', fired['reason'])
+        self.assertIsNone(self.action('wait-for-go', go=True, action='edit app.py'))
+        self.assertIsNone(self.action('wait-for-go'))
+
+    def test_wait_for_go_switched_off_does_not_fire(self):
+        self.switch('wait-for-go', False)
+        self.assertIsNone(self.action('wait-for-go', go=False, action='edit app.py'))

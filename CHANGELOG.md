@@ -7,6 +7,7 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 ### Added
 
 - Shipped hooks every host gets, on by default and switched like any check (`hooks: 1`): `restart-claim` catches a reply that claims a restart that did not happen; `spawn-guard` refuses a second agent on work an agent still runs. `hook.evaluate` judges action hooks; `check.evaluate` takes optional host `facts`.
+- Shipped hook `wait-for-go`: before the person gives a go, the agent does not build; it states its plan and waits. The host judges the go and passes it as a fact.
 
 ## [3.11.1] - 2026-12-22
 
