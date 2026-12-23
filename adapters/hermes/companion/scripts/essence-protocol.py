@@ -20,7 +20,7 @@ import essence_content as content
 import essence_landscapes as landscapes
 
 LIMIT = 1024 * 1024
-CAPABILITIES = {'store': 1, 'sketch': 1, 'check': 1, **proposal.CAPABILITIES, **changes.CAPABILITIES, **content.CAPABILITIES,
+CAPABILITIES = {'store': 1, 'sketch': 1, 'check': 1, 'hooks': 1, **proposal.CAPABILITIES, **changes.CAPABILITIES, **content.CAPABILITIES,
                 **landscapes.CAPABILITIES}
 
 
@@ -57,13 +57,15 @@ OPERATIONS = {
     'check.list': checks.list_rules,
     'check.set': checks.set_rule,
     'check.evaluate': checks.evaluate,
+    'hook.evaluate': checks.evaluate_action,
 }
 FIELDS = {'describe': set(), 'store.inspect': {'path'}, 'store.create': {'path', 'scope'},
           'store.migrate': {'path', 'fromFormat'}, 'store.undoMigration': {'path', 'migrationId'},
           'sketch.append': {'path', 'text'}, 'check.list': {'path'},
           'check.set': {'path', 'id', 'enabled', 'baseHash'},
-          'check.evaluate': {'path', 'enabledIds', 'reply', 'userText'}}
+          'check.evaluate': {'path', 'enabledIds', 'reply', 'userText'}, 'hook.evaluate': {'path', 'id', 'facts'}}
 FIELDS.update(content.REQUIRED)
+OPTIONAL = {**content.OPTIONAL, 'check.evaluate': {'facts'}}
 
 
 def invalid():
@@ -114,7 +116,7 @@ def dispatch(raw):
             raise store.StoreError('unknown_operation', 'Use an operation advertised by this engine.')
         if op in FIELDS:
             required = FIELDS[op]
-            if not required <= args.keys() <= required | content.OPTIONAL.get(op, set()):
+            if not required <= args.keys() <= required | OPTIONAL.get(op, set()):
                 invalid()
         result = OPERATIONS[op](args)
         return {'v': 1, 'id': rid, 'ok': True, 'result': result}

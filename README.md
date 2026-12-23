@@ -16,7 +16,7 @@ Using oh-my-pi instead of Claude Code? See [the OMP setup](docs/omp.md).
 
 Using Hermes? See [Essence for Hermes](adapters/hermes/README.md), a standalone memory provider.
 
-**Trailcam:** compatible builds use the separate `@thesiclab/essence` 3.11.1 companion. Open `/essence` to choose a store or leave memory off. The local interface does not require Claude Code. Learning uses only the provider and model you explicitly choose in Trailcam. The companion owns the Markdown store, snapshots, reviewed edits and undo; it neither calls a provider nor runs commands found in memory. For the protocol and store formats, see [the v1 fixtures](contracts/v1/). The old 3.7.0 bundled installer supports the older hook adapter, not this interface.
+**Trailcam:** compatible builds use the separate `@thesiclab/essence` 3.12.0 companion. Open `/essence` to choose a store or leave memory off. The local interface does not require Claude Code. Learning uses only the provider and model you explicitly choose in Trailcam. The companion owns the Markdown store, snapshots, reviewed edits and undo; it neither calls a provider nor runs commands found in memory. For the protocol and store formats, see [the v1 fixtures](contracts/v1/). The old 3.7.0 bundled installer supports the older hook adapter, not this interface.
 
 Each stable [release](https://github.com/thesiclab/essence/releases) has the exact tarball npm serves attached, `essence-X.Y.Z.tgz`, with a `SHA256SUMS` file.
 
