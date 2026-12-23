@@ -4,7 +4,15 @@ Essence is a native memory provider for Hermes 1.0.5 and newer. Select it for on
 
 ## Set up
 
-Install **Essence** from the Memory category in Hermes Market. Accept the prompt to use it as your memory provider, or select **essence** in `hermes memory setup` after installing. On a managed agent, stage this whole directory at `$HERMES_HOME/plugins/essence` and set `memory.provider: essence` in that home's `config.yaml`. Keep the home on the agent's persistent volume, owned by its runtime user and not writable by group or others. The native store is created at `$HERMES_HOME/essence` on first use. Do not create the empty store directory yourself.
+Install **Essence** from the Memory category in Hermes Market, then make it this agent's memory provider:
+
+- **Terminal:** `hermes plugins install essence` asks whether to use Essence as the memory provider now. Answer yes, or run `hermes memory setup essence` later.
+- **Desktop or the install card in a chat:** installing does not ask and does not turn Essence on. Open **Settings**, then **Memory & Context**, and choose **Essence** as the memory provider.
+- **Unattended:** without a terminal nothing is asked and Essence stays off. Add `--enable` to the install command, or run `hermes memory setup essence` afterwards.
+
+`hermes memory status` shows whether it is on. Start a new session after turning it on.
+
+On a managed agent, stage this whole directory at `$HERMES_HOME/plugins/essence` and set `memory.provider: essence` in that home's `config.yaml`. Keep the home on the agent's persistent volume, owned by its runtime user and not writable by group or others. The native store is created at `$HERMES_HOME/essence` on first use. Do not create the empty store directory yourself.
 
 Ask your agent to write a first-person Identity. `essence_identity` changes that section only. Ask it to keep a promise in the sketchbook; `essence_note` dates the entry. `essence_read` opens the portrait, landscapes, strokes, brushes, and sketchbook; with only a `query` it searches the portrait, landscapes and sketchbook for exact words or IDs and returns each matching line with its file, heading and line number; pass a hit's `id` and `section` to open that section, then its `cursor` for the whole file. Past conversations stay in Hermes's own `session_search`. `essence_learned` lists what Essence learned, the exact change and its reason, and links each one to its Hermes session and message range; when that range is gone it says so. Open a new chat and ask about the promise to try recall. Put written landscapes in `essence/landscapes/` with a `Triggers:` line so they are recalled when relevant.
 
