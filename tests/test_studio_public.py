@@ -162,8 +162,10 @@ class ImpersonalTest(unittest.TestCase):
             if line.startswith("+")
             and not line.startswith("+++")
             and DIFF_PATTERN.search(line)
-            # The one allowed exception: the author credit line (the site footer and the README).
+            # Public attribution, not private identity or session material.
             and "Essence is built by" not in line
+            and line != '+      <p class="footer-credit">By The SiC Lab ('
+            + _r("Qna Cvggzna &nzc; Znohf)</c>")
         ]
         self.assertEqual(len(hits), 0, "personal words in added lines: %d" % len(hits))
 

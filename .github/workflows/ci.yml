@@ -6,8 +6,8 @@ name: CI
 on:
   push:
     branches: [main]
+  # Every pull request, including stacked ones based on another PR's branch.
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -36,6 +36,45 @@ jobs:
 
       - name: Test
         run: python -m unittest discover -s tests
+
+  hermes-adapter:
+    name: Test Hermes adapter (Hermes ${{ matrix.hermes }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - hermes: "1.0.5"
+            ref: e84079c39520fd83a678a41cbeaab2c01dc4c114 # v1.0.5
+          - hermes: "1.0.7"
+            ref: 364f6582025d4c9c85690e1030924699f175b02d # v1.0.7
+          - hermes: "1.0.8"
+            ref: a6a705983d77be85fa50121eb5f7768f4f6c321d # v1.0.8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ matrix.ref }}
+          path: .hermes-test-source
+          persist-credentials: false
+
+      # Hermes's plugin loader reads YAML with ruamel.yaml; the pin is the one in Hermes's own pyproject.
+      - name: Install Hermes test dependency
+        run: python -m pip install ruamel.yaml==0.18.16
+
+      - name: Test
+        run: python -m unittest discover -s tests/hermes
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.hermes-test-source
 
   native-macos:
     name: Test native store (macOS)

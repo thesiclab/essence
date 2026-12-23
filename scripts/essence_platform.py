@@ -113,14 +113,16 @@ def copy_policy(src, dst):
         raise OSError(errno.EACCES, 'Cannot preserve file access policy')
 
 
-def linux_acl_grants(fd):
+def linux_acl_grants(fd, ancestor=False):
     st = os.fstat(fd)
     # The access ACL mask is the group mode field. Without group write,
     # only a default ACL can carry a write grant beyond plain mode bits.
+    # A default ACL applies only to entries created later, so on a folder
+    # above the store it cannot change the path to an existing store.
     keys = []
     if st.st_mode & 0o022:
         keys.append('system.posix_acl_access')
-    if stat.S_ISDIR(st.st_mode):
+    if stat.S_ISDIR(st.st_mode) and not ancestor:
         keys.append('system.posix_acl_default')
     for key in keys:
         try:
@@ -141,7 +143,7 @@ def linux_acl_grants(fd):
 
 def acl_grants(fd, ancestor=False):
     if sys.platform == 'linux':
-        return linux_acl_grants(fd)
+        return linux_acl_grants(fd, ancestor)
     if sys.platform != 'darwin':
         return False
 

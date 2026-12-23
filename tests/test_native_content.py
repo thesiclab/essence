@@ -34,6 +34,81 @@ class NativeContent(unittest.TestCase):
     def landscape(self, slug, trigger):
         return self.ok('browse.create', kind='landscape', slug=slug, title=slug.title(), triggers=[trigger])
 
+    def test_host_receipt_is_scoped_and_deduplicated_without_text(self):
+        source = dict(profileId='profile-a', sessionId='session-a', branchId='branch-a',
+                      firstId='31', lastId='32', start=31, end=32)
+        for _ in range(2):
+            self.ok('learning.recordHostReceipt', source=source, outcome='saved')
+        self.assertEqual(self.ok('learning.hostReceipts', profileId='profile-a')['items'],
+                         [{'source': source, 'outcome': 'saved'}])
+        self.assertEqual(self.ok('learning.hostReceipts', profileId='profile-b')['items'], [])
+        error = self.request('learning.recordHostReceipt', source=source, outcome='saved', text='Conversation')
+        self.assertEqual(error['error']['code'], 'invalid_request')
+
+    def test_search_keeps_disagreeing_exact_quotes_and_source_pointers(self):
+        orchard = self.landscape('orchard', 'fruit')
+        landscape = self.ok('browse.read', id=orchard['id'])
+        self.ok('browse.edit', id=orchard['id'], baseHash=landscape['baseHash'],
+                text=landscape['text'] + '\n## Handoff\n\nPEAR-17 is ready.\nPEAR-170 is ready.\n')
+        portrait = self.ok('browse.read', id='portrait')
+        self.ok('browse.edit', id='portrait', baseHash=portrait['baseHash'],
+                text=portrait['text'].replace('### 2. COMMUNICATION', '### 2. COMMUNICATION\n\nPEAR-17 is not ready.'))
+        month = self.ok('sketch.append', text='PEAR-17 is waiting on the label.')['id']
+        result = self.ok('browse.search', query='pear-17')
+        self.assertEqual(result['status'], 'matches')
+        self.assertIsNone(result['nextCursor'])
+        first, second, third = result['items']
+        self.assertEqual((first['file'], first['section'], first['quote']),
+                         ('portrait.md', '2. COMMUNICATION', 'PEAR-17 is not ready.'))
+        self.assertEqual((second['file'], second['section'], second['quote']),
+                         ('landscapes/orchard.md', 'Handoff', 'PEAR-17 is ready.'))
+        self.assertEqual(third['id'], month)
+        self.assertIn('PEAR-17 is waiting on the label.', third['quote'])
+        for hit in result['items']:
+            lines = self.ok('browse.read', id=hit['id'])['text'].splitlines()
+            self.assertEqual(lines[hit['line'] - 1], hit['quote'])
+            self.assertLess(hit['sectionLine'], hit['line'])
+        self.assertEqual(self.ok('browse.search', query='pear-1'),
+                         {'items': [], 'nextCursor': None, 'status': 'no_match'})
+
+    def test_a_search_hit_opens_its_section_then_the_whole_file(self):
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        import essence_content
+        self.assertEqual(essence_content.CAPABILITIES['sectionRead'], 1)
+        orchard = self.landscape('orchard', 'fruit')
+        landscape = self.ok('browse.read', id=orchard['id'])
+        self.ok('browse.edit', id=orchard['id'], baseHash=landscape['baseHash'],
+                text=landscape['text'] + '\n## Handoff\n\nPEAR-17 is ready.\n\n### Detail\n\nBoxed.\n\n'
+                '```\n## Handoff\n```\n\n## Later\n\nUnrelated.\n\n## Handoff\n\nSecond handoff note.\n')
+        hit = self.ok('browse.search', query='pear-17')['items'][0]
+        read = self.ok('browse.read', id=hit['id'], section=hit['section'])
+        self.assertEqual(read['section'], 'Handoff')
+        first, second = read['sections']
+        # A section runs to the next heading of its level; deeper headings and fenced lines stay inside it.
+        self.assertEqual(first['text'], '## Handoff\n\nPEAR-17 is ready.\n\n### Detail\n\nBoxed.\n\n```\n## Handoff\n```\n\n')
+        self.assertEqual(first['line'], hit['sectionLine'])
+        self.assertEqual(second['text'], '## Handoff\n\nSecond handoff note.\n')
+        self.assertFalse(first['truncated'])
+        whole = self.ok('browse.read', id=hit['id'], cursor=first['cursor'])
+        self.assertTrue(whole['text'].startswith(first['text']))
+        self.assertIn('Unrelated.', whole['text'])
+        portrait = self.ok('browse.read', id='portrait', section='2. COMMUNICATION')['sections']
+        self.assertEqual(len(portrait), 1)
+        self.assertTrue(portrait[0]['text'].startswith('### 2. COMMUNICATION'))
+        self.assertEqual(self.ok('browse.read', id='portrait', section='No such heading')['sections'], [])
+        self.assertEqual(self.request('browse.read', id='portrait', section='a\nb')['error']['code'], 'invalid_request')
+
+    def test_search_pages_without_hiding_later_notes(self):
+        orchard = self.landscape('orchard', 'fruit')
+        landscape = self.ok('browse.read', id=orchard['id'])
+        self.ok('browse.edit', id=orchard['id'], baseHash=landscape['baseHash'],
+                text=landscape['text'] + ''.join(f'\n- ticket-17 record {i}' for i in range(15)) + '\n')
+        first = self.ok('browse.search', query='ticket-17')
+        second = self.ok('browse.search', query='ticket-17', cursor=first['nextCursor'])
+        self.assertEqual([hit['quote'] for hit in first['items'] + second['items']],
+                         [f'- ticket-17 record {i}' for i in range(15)])
+        self.assertIsNone(second['nextCursor'])
+
     def test_only_relevant_landscapes_reach_context_and_triggers_can_change(self):
         one = self.landscape('orchard', 'apple')
         self.landscape('plumbing', 'pipe')

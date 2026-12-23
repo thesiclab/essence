@@ -1,6 +1,6 @@
 {
   "name": "@thesiclab/essence",
-  "version": "3.9.1",
+  "version": "3.11.1",
   "description": "Local Essence memory engine, portable templates and legacy harness installer",
   "license": "MIT",
   "repository": {
@@ -32,10 +32,13 @@
     "scripts/essence_proposal.py",
     "scripts/essence_proposal_schema.py",
     "scripts/essence_changes.py",
+    "scripts/essence_receipts.py",
     "scripts/essence_journal.py",
     "scripts/essence_content.py",
     "scripts/essence_sketch.py",
     "scripts/essence_checks.py",
+    "scripts/essence_facts.py",
+    "scripts/essence_hooks.py",
     "scripts/essence_learning.py",
     "scripts/essence_landscapes.py",
     "contracts/v1/onboarding.json",

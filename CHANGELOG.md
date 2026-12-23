@@ -4,6 +4,40 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Shipped hooks every host gets, on by default and switched like any check (`hooks: 1`): `restart-claim` catches a reply that claims a restart that did not happen; `spawn-guard` refuses a second agent on work an agent still runs. `hook.evaluate` judges action hooks; `check.evaluate` takes optional host `facts`.
+
+## [3.11.1] - 2026-12-22
+
+### Fixed
+
+- The npm package includes `scripts/essence_facts.py`. Without it the companion could not start, so the release check refused 3.11.0 and it never reached npm. 3.11.1 is the first npm release with the 3.11.0 changes.
+
+## [3.11.0] - 2026-12-22
+
+### Added
+
+- Facts runs (`facts: 1`) for native hosts such as Trailcam. With `facts: true`, `proposal.prepare`, `proposal.validate` and `proposal.record` learn portrait facts only from the person's own words: each fact quotes one whole sentence of one user message, at most one fact per message, and Essence writes the line itself. Each fact is labelled change, correction or ambiguous. An ambiguous fact waits for review in a proposal of its own; clear changes and corrections follow the host's learning mode. Landscapes still learn from the agent's replies, but not from sentences the agent repeated from memory (#61).
+- `learning.remember` saves each user message that starts with "remember this" as the person's exact words, with no model, and the model never sees it (#61).
+- `proposal.list` and `proposal.review` give each learned fact's label, and `proposal.status` says when a range's facts all wait for review (#60, #65).
+- `learning.pendingFacts` lists the facts waiting for review by portrait section. A later fact that contradicts or replaces one of them waits too; an unrelated fact in the same section saves as before (#71).
+- `browse.read` takes an optional `section`: the heading exactly as `browse.search` reports it. It returns every section with that heading, each with its line number, one page of text and a `cursor` that reads the whole file from there (`sectionRead: 1`). Hermes `essence_read` takes the same `section` (#63).
+
+### Fixed
+
+- Hermes: a pending preference no longer lets a later preference that contradicts it save by itself; that one waits for review too. Hermes now uses the companion's shared rules for "remember this", quotes and labels (#71).
+
+## [3.10.0] - 2026-12-22
+
+### Added
+
+- Essence for Hermes (`adapters/hermes`): a native memory provider for Hermes 1.0.5 to 1.0.8 with recall, the `essence_read`, `essence_note`, `essence_identity` and `essence_learned` tools, learning of at most one fact quoted from the user's own words per turn, and a typed `/essence approve <id>` or `/essence reject <id>` for suggested facts. It bundles this release's companion (#72).
+- `context.select` takes an optional `sketchBytes` on start, resume, switch and compact and returns the newest month's last whole lines (`recentSketches: 1`) (#32).
+- `landscapeAppend: 1`: a grammar 2 append to an existing landscape can name a unique heading and goes at the end of that section. `proposal.prepare` accepts `includeTargetText: false` for a single landscape target (#51).
+- `browse.search` (`localSearch: 1`): exact words, names or IDs across the portrait, landscapes and sketchbook. Each hit gives the file, heading, line number and the matching line, up to 240 characters. Matches that disagree are all returned. Pages of 12 with `nextCursor`.
+- `learning.recordHostReceipt` and `learning.hostReceipts`: a host that writes an explicit note to its own memory records the message range and outcome, never the text, so it can show where the note came from. Pages of 8.
+
 ### Fixed
 
 - Essence keeps new memory files private and fixes loose permissions on files you own instead of turning memory off. It reports each fix and names the path and reason when it cannot safely open the store.

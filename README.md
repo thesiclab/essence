@@ -14,7 +14,9 @@ _Real output of `hooks/session-start-verify.sh` on the invented example portrait
 
 Using oh-my-pi instead of Claude Code? See [the OMP setup](docs/omp.md).
 
-**Trailcam:** compatible builds use the separate `@thesiclab/essence` 3.9.1 companion. Open `/essence` to choose a store or leave memory off. The local interface does not require Claude Code. Learning uses only the provider and model you explicitly choose in Trailcam. The companion owns the Markdown store, snapshots, reviewed edits and undo; it neither calls a provider nor runs commands found in memory. For the protocol and store formats, see [the v1 fixtures](contracts/v1/). The old 3.7.0 bundled installer supports the older hook adapter, not this interface.
+Using Hermes? See [Essence for Hermes](adapters/hermes/README.md), a standalone memory provider.
+
+**Trailcam:** compatible builds use the separate `@thesiclab/essence` 3.11.1 companion. Open `/essence` to choose a store or leave memory off. The local interface does not require Claude Code. Learning uses only the provider and model you explicitly choose in Trailcam. The companion owns the Markdown store, snapshots, reviewed edits and undo; it neither calls a provider nor runs commands found in memory. For the protocol and store formats, see [the v1 fixtures](contracts/v1/). The old 3.7.0 bundled installer supports the older hook adapter, not this interface.
 
 Each stable [release](https://github.com/thesiclab/essence/releases) has the exact tarball npm serves attached, `essence-X.Y.Z.tgz`, with a `SHA256SUMS` file.
 
@@ -35,6 +37,8 @@ The native runtime requires Python 3, descriptor-relative file operations, direc
 With `synthesis: 1`, the companion can [prepare and validate proposals](contracts/v1/synthesis.json) without a provider, network access or tools. Preparation quotes the selected conversation and portrait excerpts. The caller can preview those exact strings before sending them to its chosen provider. A proposal can append plain observations to eligible portrait sections only. It cannot change identity, permissions, check rules or destinations. Validation is read-only and refuses a stale snapshot.
 
 With `synthesis: 2`, a request that sends `schemaVersion: 2` keeps landscapes current too, the way the hooks synthesis does ([grammar 2](contracts/v1/synthesis.json)). The host picks the targets: portrait sections 2 to 11, up to six landscapes, and permission for one new landscape. The model sees each target's whole text and answers with edits: append a line, replace an exact text that occurs once, or create a landscape. A new landscape needs the house shape (title, `Last updated:`, `Triggers:`, first heading `## Now`) and one new line in section 11 that names it. Section 1, the headings, strokes and brushes never change. Added lines are scanned for secrets, planted instructions, hidden text and web addresses whose host appears in no store document. A failed guard refuses the whole run with a fixed reason. A replace whose old text is missing or repeated is skipped alone. The model's notes for other places go to `synthesis-inbox.md` in the store, never anywhere else. Requests without `schemaVersion` keep grammar 1 unchanged.
+
+With `hooks: 1`, `check.list` also lists the shipped hooks, marked `shipped: true` with a `kind` of `reply` or `action`. They are on until the person switches them off with `check.set`, and a rule of the person's own with the same ID replaces one. The host supplies facts only it knows; the companion decides. `restart-claim` (reply) catches a reply that claims a restart when the host passes `facts: {"restarted": false}` to `check.evaluate`. `spawn-guard` (action) refuses a new agent while an agent the same session started on the same name or brief still runs: the host calls `hook.evaluate` with `id` and `facts: {"held": [{"key", "agent"}]}` or `{"twice": key}`.
 
 With `landscapeCheck: 1`, `landscape.check` lists problems in one landscape or all of them: no `Triggers:` line, a `Last updated:` date older than the newest past date in the file, two lines for one thread label (`STATE`, `STATUS`, `BLOCKED`), a line over 600 characters, and with `brush-rules.json` in the store, a landscape that mentions a platform without naming its brush. It never writes. Recording a grammar 2 proposal reports the same problems for the landscapes it changed as warnings.
 
@@ -518,7 +522,7 @@ Nothing here is needed for a working copy. Every setting is read when the site i
 | `ESSENCE_UMAMI_DOMAINS` | unset | limits the tracker to the named hosts |
 | `ESSENCE_UMAMI_SALT` | `month` | what the privacy page says about how often the Umami server changes its salt: `month` (Umami's default) or `day` (only if the server runs with `SALT_ROTATION=day`) |
 | `ESSENCE_UMAMI_RETENTION` | unset | how long the Umami server keeps its data, in words ("25 months"). Unset, the privacy page says the data stays until the operator deletes it |
-| `ESSENCE_FOOTER_LINKS` | unset | a row of related sites in the footer: `Label=https://url;Label=https://url` |
+| `ESSENCE_FOOTER_LINKS` | unset | related footer links in `Label=https://url;Label=https://url` form. The footer also links to The SiC Lab, Item 17, Trailcam and Essence unless that host is already listed. |
 | `ESSENCE_REL_ME` | unset | profile URLs of the same person, as `<link rel="me">`, separated by spaces |
 | `ESSENCE_AI_TRAINING` | `disallow` | `disallow` asks AI training crawlers to stay out in robots.txt and says so on the privacy page; `allow` writes the `*` group alone |
 | `ESSENCE_PRIVACY` | `off` | the privacy page at `/privacy/`: `off`, `draft` (built, marked Draft, noindex, not linked, not in the sitemap) or `live` (linked from the footer and in the sitemap) |

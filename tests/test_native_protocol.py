@@ -129,6 +129,13 @@ runpy.run_path(sys.argv[1], run_name='__main__')
         self.assertEqual(fired['id'], 'sign-off')
         self.assertIn('Good night', fired['reason'])
         self.assertEqual({'fired': None}, self.call('check.evaluate', enabledIds=[], **args)['result'])
+        claim = dict(reply="I'm back.", userText='Thanks.', facts={'restarted': False})
+        fired = self.call('check.evaluate', enabledIds=['restart-claim'], **claim)['result']['fired']
+        self.assertEqual('restart-claim', fired['id'])
+        held = {'held': [{'key': 'brief.md', 'agent': 'Builder'}]}
+        fired = self.call('hook.evaluate', id='spawn-guard', facts=held)['result']['fired']
+        self.assertEqual('spawn-guard', fired['id'])
+        self.assertEqual('invalid_request', self.call('hook.evaluate', id='spawn-guard')['error']['code'])
 
     def test_release_check_accepts_current_engine(self):
         # The npm publish run gates on this script; it must keep up with capability bumps.
@@ -236,7 +243,7 @@ runpy.run_path(sys.argv[1], run_name='__main__')
             (16, 6, 0xffffffff), (32, 0, 0xffffffff)))
         path = self.root / 'strokes/acl.md'
         path.touch(mode=0o600)
-        for path, kind in ((path, 'access'), (self.root / 'strokes', 'default'), (self.home, 'default')):
+        for path, kind in ((path, 'access'), (self.root / 'strokes', 'default'), (self.root, 'default')):
             with self.subTest(kind=kind, path=path.name):
                 key = 'system.posix_acl_' + kind
                 try:
@@ -255,6 +262,23 @@ runpy.run_path(sys.argv[1], run_name='__main__')
                     self.assertEqual((os.getxattr(path, key), path.stat().st_mode), before)
                 finally:
                     os.removexattr(path, key)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux POSIX ACLs')
+    def test_default_acl_on_a_parent_folder_keeps_the_store_open(self):
+        # A default ACL only shapes entries created later; it cannot redirect the path to this store.
+        self.call('store.create', scope='work')
+        acl = struct.pack('<I', 2) + b''.join(struct.pack('<HHI', *entry) for entry in (
+            (1, 7, 0xffffffff), (2, 7, os.getuid() + 1), (4, 5, 0xffffffff),
+            (16, 7, 0xffffffff), (32, 5, 0xffffffff)))
+        try:
+            os.setxattr(self.home, 'system.posix_acl_default', acl)
+        except OSError as exc:
+            if exc.errno == errno.ENOTSUP:
+                self.skipTest('temporary filesystem does not support POSIX ACLs')
+            raise
+        self.addCleanup(os.removexattr, self.home, 'system.posix_acl_default')
+        self.assertEqual(self.call('store.inspect')['result']['kind'], 'native')
+        self.assertIn('text', self.call('browse.read', id='portrait')['result'])
 
     def test_legacy_round_trip_preserves_custom_content_and_local_pointer(self):
         self.legacy()

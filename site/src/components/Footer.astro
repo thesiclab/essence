@@ -1,37 +1,51 @@
 ---
-// The related-sites row (ESSENCE_FOOTER_LINKS) and the privacy link (ESSENCE_PRIVACY=live) appear only
-// when the build sets them, so a copy of this site does not inherit another deployment's links.
-import { repoUrl, footerLinks, privacyLinked, track } from '../lib/project';
+import { repoUrl, footerLinks, item17, trailcam, labUrl, privacyLinked, siteHost, track } from '../lib/project';
+interface Props {
+  path: string;
+}
+
+const { path } = Astro.props;
 const year = new Date().getFullYear();
+const labLinks = [
+  { label: 'Item 17', href: item17.url, target: 'item17', current: false },
+  { label: 'Trailcam', href: trailcam.url, target: 'trailcam', current: false },
+  { label: 'Essence', href: '/', target: 'essence', current: true },
+  { label: 'The SiC Lab', href: labUrl, target: 'thesiclab', current: false },
+];
+// Keep every deployment link; fill in any missing lab sites without duplicating a host.
+const configuredHosts = new Set(footerLinks.map(({ href }) => new URL(href).host));
+const related = [
+  ...footerLinks,
+  ...labLinks.filter(({ href, current }) => !configuredHosts.has(current ? siteHost : new URL(href).host)),
+];
 ---
 
 <footer class="site-footer">
   <div class="wrap">
-    <div>
-      <p class="footer-name">Essence</p>
-      <p class="footer-line">born from itself · carried across every session · {year}</p>
+    <p class="key-title">Key</p>
+    <div class="key-content">
+      <p class="footer-credit">By The SiC Lab (Dan Pittman &amp; Mabus)</p>
+      <nav aria-label="Related sites">
+        <ul>
+          {related.map((s) => (
+            <li>
+              <a href={s.href} aria-current={s.current && path === '/' ? 'page' : undefined} {...track('xsite', { target: s.target })}>
+                {s.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <p class="footer-line"><strong>Essence</strong> · born from itself · carried across every session · {year}</p>
       <p class="footer-line">Essence is built by <a href="https://github.com/dpdanpittman" target="_blank" rel="noopener">Dan Pittman</a>.</p>
+      <nav aria-label="Essence resources">
+        <ul>
+          <li><a href={repoUrl} target="_blank" rel="noopener" {...track('github', { where: 'footer' })}>github</a></li>
+          <li><a href="/feed.xml" {...track('rss', { where: 'footer' })}>rss</a></li>
+          <li><a href="/llms.txt">llms.txt</a></li>
+          {privacyLinked && <li><a href="/privacy/" aria-current={path === '/privacy/' ? 'page' : undefined}>privacy</a></li>}
+        </ul>
+      </nav>
     </div>
-    <nav aria-label="Elsewhere">
-      <ul>
-        <li><a href={repoUrl} target="_blank" rel="noopener" {...track('github', { where: 'footer' })}>github</a></li>
-        <li><a href="/feed.xml" {...track('rss', { where: 'footer' })}>rss</a></li>
-        <li><a href="/llms.txt">llms.txt</a></li>
-        {privacyLinked && <li><a href="/privacy/">privacy</a></li>}
-      </ul>
-      {
-        footerLinks.length > 0 && (
-          <ul class="footer-sites" aria-label="Related sites">
-            {footerLinks.map((s) => (
-              <li>
-                <a href={s.href} aria-current={s.current ? 'page' : undefined} {...track('xsite', { target: s.target })}>
-                  {s.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        )
-      }
-    </nav>
   </div>
 </footer>
