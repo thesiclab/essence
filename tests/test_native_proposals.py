@@ -1,9 +1,12 @@
 """Exercise the public subprocess contract in a disposable owner-only store."""
 import copy
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -19,6 +22,28 @@ def call(op, args):
     run = subprocess.run([sys.executable, '-I', '-S', str(ENTRY)], input=json.dumps(req),
                          capture_output=True, text=True, check=True, timeout=5)
     return json.loads(run.stdout)
+
+
+def grant_read(test, path):
+    """Mode 0640 with a POSIX ACL that lets one extra account read the file."""
+    if not sys.platform.startswith('linux'):
+        test.skipTest('Linux POSIX access ACL')
+    absent_id = 0xffffffff
+    entries = [(1, 6, absent_id), (2, 4, os.getuid() + 1), (4, 4, absent_id), (16, 4, absent_id), (32, 0, absent_id)]
+    try:
+        os.setxattr(path, 'system.posix_acl_access',
+                    struct.pack('<I', 2) + b''.join(struct.pack('<HHI', *e) for e in entries))
+    except OSError as exc:
+        if exc.errno != errno.ENOTSUP:
+            raise
+        test.skipTest('No POSIX ACL support on this filesystem')
+
+
+def policy(path):
+    """Mode, owner, group and the exact extended attributes, the ACL included."""
+    st = path.stat()
+    attrs = {k: os.getxattr(path, k) for k in os.listxattr(path)} if hasattr(os, 'listxattr') else None
+    return stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid, attrs
 
 
 class ProposalCase(unittest.TestCase):

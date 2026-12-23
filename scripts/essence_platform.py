@@ -86,8 +86,9 @@ def policy_hash(fd):
 
 
 def copy_policy(src, dst):
-    """Keep ownership and extended attributes on a private replacement."""
+    """Give a replacement the mode, ownership, ACL and extended attributes of the original."""
     original = os.fstat(src)
+    mode = stat.S_IMODE(original.st_mode)
     staged = os.fstat(dst)
     if (staged.st_uid, staged.st_gid) != (original.st_uid, original.st_gid):
         os.fchown(dst, original.st_uid, original.st_gid)
@@ -104,12 +105,12 @@ def copy_policy(src, dst):
         for key, value in attrs.items():
             if key not in inherited or os.getxattr(dst, key) != value:
                 os.setxattr(dst, key, value)
-        if attrs != {k: os.getxattr(dst, k) for k in os.listxattr(dst)}:
-            raise OSError(errno.EACCES, 'Cannot preserve file access policy')
-    os.fchmod(dst, 0o600)
+    # The mode's group bits are the ACL mask. Any other mode here would change the ACL.
+    os.fchmod(dst, mode)
     staged = os.fstat(dst)
     if ((stat.S_IMODE(staged.st_mode), staged.st_uid, staged.st_gid) !=
-            (0o600, original.st_uid, original.st_gid) or acl_grants(dst)):
+            (mode, original.st_uid, original.st_gid) or acl_grants(dst) or
+            sys.platform != 'darwin' and attrs != {k: os.getxattr(dst, k) for k in os.listxattr(dst)}):
         raise OSError(errno.EACCES, 'Cannot preserve file access policy')
 
 
