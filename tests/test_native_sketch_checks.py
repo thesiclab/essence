@@ -1,6 +1,7 @@
 """Native sketch and check operations against disposable stores, never a user profile."""
 import datetime
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -228,3 +229,105 @@ class ShippedHooks(unittest.TestCase):
         with self.assertRaises(store.StoreError):
             checks.evaluate_action(dict(self.args, id='restart-claim', facts={}))
         self.assertIsNone(self.reply('Starting it.', held=[{'key': 'brief.md', 'agent': 'Builder'}]))
+
+
+class MoreShippedHooks(unittest.TestCase):
+    """unfinished-work, brush-rules and repo-delete: each fires on the behaviour, stays silent otherwise, and is off
+    when switched off."""
+
+    def setUp(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name).resolve() / 'store'
+        self.args = {'path': str(self.path)}
+        store.create(dict(self.args, scope='personal'))
+
+    def reply(self, text, ended):
+        args = dict(self.args, enabledIds=['unfinished-work'], reply=text, userText='Go on.', facts={'ended': ended})
+        return checks.evaluate(args)['fired']
+
+    def action(self, key, **facts):
+        return checks.evaluate_action(dict(self.args, id=key, facts=facts))['fired']
+
+    def switch(self, key, enabled):
+        listed = checks.list_rules(self.args)
+        checks.set_rule(dict(self.args, id=key, enabled=enabled, baseHash=listed['baseHash']))
+
+    def write(self, rel, text):
+        target = self.path / rel
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(text)
+
+    def test_listed_as_shipped_hooks_on_by_default(self):
+        listed = {r['id']: r for r in checks.list_rules(self.args)['rules']}
+        self.assertEqual('reply', listed['unfinished-work']['kind'])
+        self.assertEqual('action', listed['brush-rules']['kind'])
+        self.assertEqual('action', listed['repo-delete']['kind'])
+        self.assertTrue(all(listed[k]['enabled'] for k in ('unfinished-work', 'brush-rules', 'repo-delete')))
+
+    def test_unfinished_work_fires_until_the_reply_names_the_work_and_what_is_not_finished(self):
+        failed = [{'id': 'Builder', 'status': 'failed'}]
+        fired = self.reply('The tests pass. Next I will open the PR.', failed)
+        self.assertEqual('unfinished-work', fired['id'])
+        self.assertIn('Builder (failed) not named', fired['reason'])
+        self.assertIn('not finished', self.reply('Builder stopped early; the docs are done.', failed)['reason'])
+        self.assertIsNone(self.reply('`Builder` failed: the parser is done, the tests are not finished.', failed))
+        done = [{'id': 'Builder', 'status': 'completed'}, {'id': 'job-7', 'status': 'completed'}]
+        self.assertIn('job-7 (completed) not named', self.reply('Builder finished the parser.', done)['reason'])
+        self.assertIsNone(self.reply('Builder and job-7 are finished.', done))
+
+    def test_unfinished_work_stays_silent_with_nothing_ended_or_switched_off(self):
+        self.assertIsNone(self.reply('Here is the plan.', []))
+        self.assertIsNone(self.reply('Here is the plan.', [{'id': 'Builder', 'status': 'running'}]))
+        self.switch('unfinished-work', False)
+        self.assertIsNone(self.reply('Here is the plan.', [{'id': 'Builder', 'status': 'failed'}]))
+
+    def brushes(self):
+        rules = {'rules': [{'name': 'kettle', 'platform': 'Kettlecloud', 'words_any_case': ['kettlecloud'],
+                            'brushes': ['kettle-login'], 'marker': 'Read the current Kettlecloud docs'}]}
+        self.write('brush-rules.json', json.dumps(rules))
+        self.write('brushes/kettle-login.md', '# Brush: kettle-login\n\nRead the current Kettlecloud docs first.\n')
+
+    def test_brush_rules_fire_after_an_edit_that_breaks_the_persons_rules(self):
+        self.brushes()
+        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: none\n')
+        fired = self.action('brush-rules', document='landscape:tea')
+        self.assertEqual('brush-rules', fired['id'])
+        self.assertIn('landscape:tea: Mentions Kettlecloud', fired['reason'])
+        self.write('brushes/kettle-login.md', '# Brush: kettle-login\n')
+        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: kettle-login\n')
+        self.assertIn('lost its rule', self.action('brush-rules', document='brush:kettle-login')['reason'])
+
+    def test_brush_rules_silent_without_a_rules_file_a_problem_or_the_switch(self):
+        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: none\n')
+        self.assertIsNone(self.action('brush-rules', document='landscape:tea'))  # no file means no rules
+        self.brushes()
+        self.assertIsNone(self.action('brush-rules', document='portrait'))
+        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: kettle-login\n')
+        self.assertIsNone(self.action('brush-rules', document='landscape:tea'))
+        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: none\n')
+        self.switch('brush-rules', False)
+        self.assertIsNone(self.action('brush-rules', document='landscape:tea'))
+
+    def test_repo_delete_blocks_every_owner_until_the_person_allows_one(self):
+        for command in ('gh repo delete someone/project --yes', 'gh repo delete --yes',
+                        'gh api -X DELETE repos/someone/project', 'cd x && sudo gh repo delete $OWNER/project',
+                        'curl -X DELETE https://api.github.com/repos/someone/project', 'bash -c "gh repo delete a/b"'):
+            with self.subTest(command=command):
+                fired = self.action('repo-delete', command=command)
+                self.assertEqual('repo-delete', fired['id'])
+                self.assertIn('repo-delete.json', fired['reason'])
+                self.assertIn(str(self.path), fired['reason'])
+        self.write('repo-delete.json', json.dumps({'allowed_owners': ['Someone']}))
+        self.assertIsNone(self.action('repo-delete', command='gh repo delete someone/project --yes'))
+        self.assertIn("owner 'other'", self.action('repo-delete', command='gh repo delete other/x')['reason'])
+
+    def test_repo_delete_silent_on_other_commands_and_when_switched_off(self):
+        for command in ('gh repo view someone/project', 'gh api -X DELETE repos/someone/project/git/refs/heads/x',
+                        'echo "gh repo delete someone/project"', "grep 'gh repo delete' notes.txt",
+                        'git commit -m "gh repo delete a/b"', 'rm -rf build && git branch --delete old'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.action('repo-delete', command=command))
+        self.switch('repo-delete', False)
+        self.assertIsNone(self.action('repo-delete', command='gh repo delete someone/project --yes'))
