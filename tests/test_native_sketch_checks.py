@@ -266,16 +266,45 @@ class MoreShippedHooks(unittest.TestCase):
         self.assertEqual('action', listed['repo-delete']['kind'])
         self.assertTrue(all(listed[k]['enabled'] for k in ('unfinished-work', 'brush-rules', 'repo-delete')))
 
-    def test_unfinished_work_fires_until_the_reply_names_the_work_and_what_is_not_finished(self):
-        failed = [{'id': 'Builder', 'status': 'failed'}]
-        fired = self.reply('The tests pass. Next I will open the PR.', failed)
-        self.assertEqual('unfinished-work', fired['id'])
-        self.assertIn('Builder (failed) not named', fired['reason'])
-        self.assertIn('not finished', self.reply('Builder stopped early; the docs are done.', failed)['reason'])
-        self.assertIsNone(self.reply('`Builder` failed: the parser is done, the tests are not finished.', failed))
-        done = [{'id': 'Builder', 'status': 'completed'}, {'id': 'job-7', 'status': 'completed'}]
-        self.assertIn('job-7 (completed) not named', self.reply('Builder finished the parser.', done)['reason'])
-        self.assertIsNone(self.reply('Builder and job-7 are finished.', done))
+    def ended(self, text, **work):
+        return self.reply(text, [{'id': k.replace('_', '-'), 'status': v} for k, v in work.items()])
+
+    def test_unfinished_work_accepts_named_work_in_ordinary_words(self):
+        for text, work in (
+                ('Scout found three callers.', {'Scout': 'completed'}),
+                ("The scout's report says three callers use it.", {'Scout': 'completed'}),
+                ("Scout is back with the list; it's ready.", {'Scout': 'completed'}),
+                ('Builder crashed, so the parser still needs work.', {'Builder': 'failed'}),
+                ('I stopped Builder because you asked me to drop it.', {'Builder': 'cancelled'}),
+                ('Builder failed halfway; I will restart it after lunch.', {'Builder': 'failed'}),
+                ('The builder ran out of time before it reached the tests.', {'Builder': 'failed'}),
+                ('Builder finished the parser but died before the tests.', {'Builder': 'failed'}),
+                ('Builder was cancelled, as you wanted.', {'Builder': 'cancelled'}),
+                ('We no longer need Builder, so I ended it.', {'Builder': 'cancelled'}),
+                ('`npm-build` exited with code 1: a missing import.', {'npm_build': 'failed'}),
+                ('Scout counted three callers, all in the client.', {'Scout': 'completed'}),
+                ('According to Scout, nothing else uses this function.', {'Scout': 'completed'}),
+                ('Scout and Reader agree: the setting is unused.', {'Scout': 'completed', 'Reader': 'completed'}),
+                ('Both agents are back: three callers.', {'Scout': 'completed', 'Reader': 'completed'}),
+                ('Scout has the list. Builder hit an error on line 40, so the parser is untouched.',
+                 {'Scout': 'completed', 'Builder': 'failed'})):
+            with self.subTest(text=text):
+                self.assertIsNone(self.ended(text, **work))
+
+    def test_unfinished_work_fires_when_ended_work_is_left_out(self):
+        for text, work, hit in (
+                ('The parser work goes on tomorrow.', {'Builder': 'failed'}, 'Builder (failed) not named'),
+                ('All agents are done.', {'Builder': 'failed'}, 'Builder (failed) not named'),
+                ('Here is the plan for the docs.', {'Builder': 'cancelled'}, 'Builder (cancelled) not named'),
+                ('Scout found three callers.', {'Scout': 'completed', 'Builder': 'failed'},
+                 ': Builder (failed) not named'),
+                ('The rebuilder is fine.', {'Builder': 'failed'}, 'Builder (failed) not named'),
+                ('Builder-2 is running.', {'Builder': 'failed'}, 'Builder (failed) not named'),
+                ('Next I will open the PR.', {'npm_build': 'failed'}, 'npm-build (failed) not named')):
+            with self.subTest(text=text):
+                fired = self.ended(text, **work)
+                self.assertEqual('unfinished-work', fired['id'])
+                self.assertIn(hit, fired['reason'])
 
     def test_unfinished_work_stays_silent_with_nothing_ended_or_switched_off(self):
         self.assertIsNone(self.reply('Here is the plan.', []))
