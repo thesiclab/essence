@@ -38,6 +38,7 @@
     "scripts/essence_sketch.py",
     "scripts/essence_checks.py",
     "scripts/essence_facts.py",
+    "scripts/essence_hooks.py",
     "scripts/essence_learning.py",
     "scripts/essence_landscapes.py",
     "contracts/v1/onboarding.json",

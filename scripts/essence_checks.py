@@ -9,6 +9,7 @@ import signal
 import time
 import uuid
 
+import essence_hooks as hooks
 import essence_store as store
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -81,6 +82,10 @@ def _settings(root):
         if isinstance(examples, list):
             public['examples'] = [s for s in examples[:4] if _text(s, 256)]
         rules[key] = (rule, public)
+    # Shipped hooks follow the person's own rules; a rule of theirs with the same ID replaces the shipped one.
+    for key in hooks.SHIPPED:
+        if key not in rules:
+            rules[key] = (None, hooks.public(key, enabled.get(key, True) is True))
     # Definition and switch changes both invalidate an open editor, including
     # installing the example file verbatim (different native default).
     digest = hashlib.sha256(bytes([default]) + hashlib.sha256(definitions).digest() + states).hexdigest()
@@ -139,9 +144,17 @@ def _expire(signum, frame):
     raise _Expired()
 
 
+def _facts(args):
+    facts = args.get('facts', {})
+    if not isinstance(facts, dict) or len(store.encode(facts)) > 16384:
+        _invalid()
+    return facts
+
+
 def evaluate(args):
     ids, reply, user = args['enabledIds'], args['reply'], args['userText']
-    if (not isinstance(ids, list) or len(ids) > RULE_LIMIT or not all(_id(k) for k in ids)
+    facts = _facts(args)
+    if (not isinstance(ids, list) or len(ids) > RULE_LIMIT + len(hooks.SHIPPED) or not all(_id(k) for k in ids)
             or not _text(reply, 65536) or not _text(user, 65536)):
         _invalid()
     if not ids:
@@ -160,6 +173,10 @@ def evaluate(args):
         for key, (rule, public) in rules.items():
             if key not in selected or not public['enabled']:
                 continue
+            if rule is None:
+                if public['kind'] == 'reply' and (hit := hooks.SHIPPED[key]['judge'](said, facts)):
+                    return {'fired': {'id': key, 'reason': hooks.reason(key, repr(hit))}}
+                continue
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
@@ -176,3 +193,18 @@ def evaluate(args):
     finally:
         signal.signal(signal.SIGALRM, previous)
     return {'fired': None}
+
+
+def evaluate_action(args):
+    """One shipped action hook against the facts of an action the agent is about to take."""
+    key = args['id']
+    facts = _facts(args)
+    if key not in hooks.SHIPPED or hooks.SHIPPED[key]['kind'] != 'action':
+        _invalid()
+    with store.open_store(args['path']) as root:
+        rules, _, _ = _read(root, args['path'])
+    rule, public = rules.get(key, (None, None))
+    if rule is not None or not public or not public['enabled']:
+        return {'fired': None}
+    hit = hooks.SHIPPED[key]['judge'](facts)
+    return {'fired': {'id': key, 'reason': hooks.reason(key, hit)} if hit else None}
