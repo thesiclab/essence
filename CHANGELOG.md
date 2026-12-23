@@ -4,6 +4,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- Essence for Hermes no longer has an upper Hermes version limit: `requires_hermes` is `>=1.0.5` in `adapters/hermes/plugin.yaml` and the catalog entry.
+
 ## [3.12.0] - 2026-12-22
 
 ### Added

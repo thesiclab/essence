@@ -11,7 +11,7 @@ maintainer: The SiC Lab
 category: memory
 tier: community
 platforms: [linux]
-requires_hermes: ">=1.0.5,<=1.0.8"
+requires_hermes: ">=1.0.5"
 docs_url: https://github.com/thesiclab/essence/blob/64b3521957903707e93ab570681f6832b0dbf970/adapters/hermes/README.md
 image: https://raw.githubusercontent.com/thesiclab/essence/64b3521957903707e93ab570681f6832b0dbf970/catalog/assets/essence-banner.png
 screenshots:
