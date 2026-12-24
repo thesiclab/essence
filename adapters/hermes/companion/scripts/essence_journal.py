@@ -7,7 +7,7 @@ import re
 import stat
 import uuid
 
-from essence_platform import copy_policy, exchange, exclusive_rename
+from essence_platform import exchange, exclusive_rename
 from essence_store import PENDING as JOURNAL, STATE, StoreError, fd_at, mkdir_at, new_file, path_at, unsafe
 from essence_proposal import DIGEST, DOCUMENT, image
 from essence_proposal_schema import MAX_PORTRAIT, compact, digest
@@ -15,9 +15,9 @@ from essence_proposal_schema import MAX_PORTRAIT, compact, digest
 EVENT = re.compile(r'event-[0-9]{16}\.json\Z')
 HASH = re.compile(r'[0-9a-f]{64}\Z')
 FILES = {'portrait': (DOCUMENT, MAX_PORTRAIT), 'digest': (DIGEST, 256)}
-# Learning may also change landscapes: one file kind per landscape, in the landscapes folder.
-LANDSCAPE = re.compile(r'landscape:([a-zA-Z0-9][a-zA-Z0-9_-]{0,119})\Z')
-LANDSCAPES, MAX_LANDSCAPE = 'landscapes', 256_000
+# Learning may also change landscapes, their cards and their history: one file kind per file.
+LANDSCAPE = re.compile(r'(landscape|cards|history):([a-zA-Z0-9][a-zA-Z0-9_-]{0,119})\Z')
+PLACES = {'landscape': ('landscapes', 256_000), 'cards': ('cards', 256_000), 'history': ('history', 4 * 1024 * 1024)}
 MAX_EVENT = 131072
 
 
@@ -28,7 +28,8 @@ def where(kind):
     match = LANDSCAPE.fullmatch(kind) if isinstance(kind, str) else None
     if not match:
         unsafe()
-    return LANDSCAPES, match[1] + '.md', MAX_LANDSCAPE
+    folder, limit = PLACES[match[1]]
+    return folder, match[2] + '.md', limit
 
 
 def may_be_absent(kind):
@@ -49,8 +50,24 @@ def parent(root, kind):
         yield fd, name
 
 
-def conflict():
-    raise StoreError('conflict', 'Store contents changed. No newer edits will be overwritten.')
+def conflict(message='Store contents changed. No newer edits will be overwritten.'):
+    raise StoreError('conflict', message)
+
+
+def policy_conflict():
+    conflict('The access permissions of a file changed. Nothing was saved.')
+
+
+def check_policy(seen, expected):
+    """Refuse by name when the file and its bytes are the same and only the mode, owner or ACL differs."""
+    if seen != expected and seen and expected and (seen[:4], seen[7]) == (expected[:4], expected[7]):
+        policy_conflict()
+
+
+def check_identity(seen, expected):
+    check_policy(seen, expected)
+    if seen != expected:
+        conflict()
 
 
 @contextmanager
@@ -134,8 +151,7 @@ def live_identity(root, kind):
 
 def check_roots(root, expected):
     for kind, version in expected.items():
-        if live_identity(root, kind) != version:
-            conflict()
+        check_identity(live_identity(root, kind), version)
 
 
 def read_event(db, name, identity, optional=False):
@@ -186,12 +202,13 @@ def stage(root, db, event, kind, expected, raw):
     if raw is None:
         return None
     held = slot(event, kind)
-    new_file(db, held, raw)
-    if expected is not None:
-        with parent(root, kind) as (folder, name), fd_at(folder, name, os.O_RDONLY) as src, \
-                fd_at(db, held, os.O_RDONLY) as dst:
-            copy_policy(src, dst)
-            os.fsync(dst)
+    # The copy already has its final mode and ACL, so a crash never leaves another policy on the
+    # live file. Until the exchange, the owner-only state folder keeps everyone else out.
+    if expected is None:
+        new_file(db, held, raw)
+    else:
+        with parent(root, kind) as (folder, name), fd_at(folder, name, os.O_RDONLY) as src:
+            new_file(db, held, raw, src)
     os.fsync(db)
     return identity_at(db, held, kind)
 
@@ -203,8 +220,8 @@ def swap(root, db, kind, held, live, parked):
 
 def swap_in(root, name, db, kind, held, live, parked):
     """Never unlink or overwrite an inode. Exchange, or move exclusively to an empty slot."""
-    if identity_at(root, name, kind) != live or identity_at(db, held, kind) != parked:
-        conflict()
+    check_identity(identity_at(root, name, kind), live)
+    check_identity(identity_at(db, held, kind), parked)
     try:
         if live is None:
             exclusive_rename(db, held, root, name)
@@ -220,8 +237,8 @@ def swap_in(root, name, db, kind, held, live, parked):
         raise
     os.fsync(root)
     os.fsync(db)
-    if identity_at(root, name, kind) != parked or identity_at(db, held, kind) != live:
-        conflict()
+    check_identity(identity_at(root, name, kind), parked)
+    check_identity(identity_at(db, held, kind), live)
 
 
 def move(root, db, event, rollback):
@@ -293,6 +310,24 @@ def event_names(db):
     return names
 
 
+def all_staged(db, event):
+    """True while every slot still holds its staged copy, so nothing was exchanged."""
+    try:
+        return all(identity_at(db, slot(event, k), k) == after for k, (_, after) in event['images'].items())
+    except (OSError, StoreError):
+        return False
+
+
+def discard(db, event, kinds):
+    """Drop the staged copies of a refused transaction that exchanged nothing."""
+    for kind in kinds:
+        try:
+            os.unlink(slot(event, kind), dir_fd=db)
+        except FileNotFoundError:
+            pass
+    os.fsync(db)
+
+
 def commit(root, db, identity, names, event, files, expected=None):
     for k in files:
         if expected[k] is not None and not expected[k][4] & stat.S_IWUSR:
@@ -303,17 +338,23 @@ def commit(root, db, identity, names, event, files, expected=None):
     expected = expected or {}
     check_roots(root, expected)
     pairs, images = {}, {}
-    for k, (before, after) in files.items():
-        pairs[k] = [blob(db, before), blob(db, after)]
-        images[k] = [expected[k], stage(root, db, event, k, expected[k], after)]
-        if expected[k] is not None and images[k][1] is not None and images[k][1][8] != expected[k][8]:
-            conflict()
-    event.update(version=1, store=identity, file=name, files=pairs, images=images)
-    checksum = digest(compact(event).encode())
-    raw = compact(dict(event, checksum=checksum)).encode()
-    if len(raw) > MAX_EVENT:
-        raise StoreError('invalid_request', 'The proposal is too large to record.')
-    publish(db, JOURNAL, raw)
+    try:
+        for k, (before, after) in files.items():
+            pairs[k] = [blob(db, before), blob(db, after)]
+            images[k] = [expected[k], stage(root, db, event, k, expected[k], after)]
+            if expected[k] is not None and images[k][1] is not None and images[k][1][8] != expected[k][8]:
+                policy_conflict()
+        event.update(version=1, store=identity, file=name, files=pairs, images=images)
+        checksum = digest(compact(event).encode())
+        raw = compact(dict(event, checksum=checksum)).encode()
+        if len(raw) > MAX_EVENT:
+            raise StoreError('invalid_request', 'The proposal is too large to record.')
+        publish(db, JOURNAL, raw)
+    except (OSError, StoreError):
+        # A publish that failed after its rename left a journal. Recovery then needs the copies.
+        if JOURNAL not in os.listdir(db):
+            discard(db, event, files)
+        raise
     try:
         # Both complete images and all intended hashes are durable before the first rename.
         check_roots(root, expected)
@@ -326,6 +367,9 @@ def commit(root, db, identity, names, event, files, expected=None):
         except FileExistsError:
             conflict()
     except (OSError, StoreError):
+        unused = all_staged(db, event)
         recover(root, db, identity)
+        if unused:
+            discard(db, event, files)
         raise
     os.fsync(db)

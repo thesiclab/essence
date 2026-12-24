@@ -174,8 +174,8 @@ def evaluate(args):
             if key not in selected or not public['enabled']:
                 continue
             if rule is None:
-                if public['kind'] == 'reply' and (hit := hooks.SHIPPED[key]['judge'](said, facts)):
-                    return {'fired': {'id': key, 'reason': hooks.reason(key, repr(hit))}}
+                if public['kind'] == 'reply' and (hit := hooks.SHIPPED[key]['judge'](said, facts, reply)):
+                    return {'fired': {'id': key, 'reason': hooks.reason(key, hit)}}
                 continue
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -203,8 +203,8 @@ def evaluate_action(args):
         _invalid()
     with store.open_store(args['path']) as root:
         rules, _, _ = _read(root, args['path'])
-    rule, public = rules.get(key, (None, None))
-    if rule is not None or not public or not public['enabled']:
-        return {'fired': None}
-    hit = hooks.SHIPPED[key]['judge'](facts)
-    return {'fired': {'id': key, 'reason': hooks.reason(key, hit)} if hit else None}
+        rule, public = rules.get(key, (None, None))
+        if rule is not None or not public or not public['enabled']:
+            return {'fired': None}
+        hit = hooks.SHIPPED[key]['judge'](facts, root)
+    return {'fired': {'id': key, 'reason': hooks.reason(key, hit, args['path'])} if hit else None}

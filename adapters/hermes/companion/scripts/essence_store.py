@@ -11,7 +11,7 @@ import stat
 import threading
 import uuid
 
-from essence_platform import acl_grants, exclusive_rename
+from essence_platform import acl_grants, copy_policy, exclusive_rename
 
 try:
     import fcntl
@@ -500,8 +500,11 @@ def write_bytes(fd, data):
         os.fsync(fd)
 
 
-def new_file(root, name, data):
+def new_file(root, name, data, original=None):
+    """Owner-only, or with the access policy of the open original, set before any content."""
     with fd_at(root, name, os.O_WRONLY | os.O_CREAT | os.O_EXCL) as fd:
+        if original is not None:
+            copy_policy(original, fd)
         write_bytes(fd, data)
 
 

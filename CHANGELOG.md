@@ -4,6 +4,8 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-12-24
+
 ### Added
 
 - Cards and history (`cards: 1`). A landscape is one short page; its details are small cards in `cards/<name>.md`, and replaced text moves to `history/<name>.md` with the date. `browse.read` opens both and `browse.search` finds them (#105).
