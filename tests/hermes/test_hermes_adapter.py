@@ -66,6 +66,34 @@ class NativeEssence(unittest.TestCase):
         self.assertIn("orchard handoff", self.tool(atlas, "essence_read", id=month, query="orchard")["text"])
         self.assertIn("error", self.tool(morgan, "essence_read", id=month))
 
+    def test_the_agent_is_told_its_identity_is_empty_only_until_it_writes_one(self):
+        plugin = self.agent("atlas")
+        empty = plugin.remember("s1", "hi", is_first_turn=True)
+        self.assertIn("is still empty", empty)
+        self.set_identity(plugin, "I am Atlas.")
+        written = plugin.remember("s2", "hi", is_first_turn=True)
+        self.assertIn("I am Atlas.", written)
+        self.assertIn("is who you are", written)
+        self.assertNotIn("still empty", written)
+
+    def test_a_full_store_still_fits_the_context_budget_with_its_match(self):
+        plugin = self.agent("atlas")
+        self.set_identity(plugin, "I am Atlas. " + "I keep the orchard books. " * 300)
+        for _ in range(2):
+            self.tool(plugin, "essence_note", text="Counted the pear crates again. " * 60)
+        plugin.store.call("browse.create", kind="landscape", slug="orchard", title="Orchard", triggers=["pear"])
+        text = plugin.remember("s1", "pears", is_first_turn=True)
+        self.assertIn("[landscape:orchard]", text)
+        self.assertLessEqual(len(text.encode()), essence.SYNC_BUDGET)
+
+    def test_a_landscape_match_alone_says_nothing_about_the_identity(self):
+        plugin = self.agent("atlas")
+        plugin.store.call("browse.create", kind="landscape", slug="orchard", title="Orchard", triggers=["pear"])
+        plugin.remember("s1", "hi", is_first_turn=True)
+        later = plugin.remember("s1", "pears")
+        self.assertIn("[landscape:orchard]", later)
+        self.assertNotIn("Identity", later)
+
     def test_exact_search_without_id_stays_in_the_selected_essence_store(self):
         atlas, morgan = self.agent("atlas"), self.agent("morgan")
         self.tool(atlas, "essence_note", text="PEAR-17 is on hold.")
