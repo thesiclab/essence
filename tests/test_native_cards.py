@@ -11,6 +11,7 @@ import test_native_proposals as protocol
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import essence_cards as cards
 import essence_hooks as hooks
+import essence_learning as learning
 
 NOW = datetime.datetime.now()
 AGO = (NOW - datetime.timedelta(days=9, minutes=5)).strftime('%Y-%m-%d %H:%M')
@@ -116,6 +117,14 @@ class Cards(unittest.TestCase):
         self.assertEqual(self.ok('cards.before', before='build')['cards'], [])
         for command in ('git merge main', 'echo "gh pr merge 12"', 'gh pr view 12 --json mergeable'):
             self.assertFalse(hooks.merges(command), command)
+        for command in ('if [ "$c" = success ]; then gh pr merge 1; fi', 'for n in 7 8; do my-gh pr merge $n; done',
+                        'if false; then echo no; else gh pr merge 1; fi', '[ -n "$c" ] && { gh pr merge 1; }',
+                        'm(){ gh pr merge $1; }; m 4', 'case "$s" in OPEN*) gh pr merge 1;; esac',
+                        'case "$s" in *FAIL*) echo no;; "OPEN main "*) gh pr merge 1;; esac',
+                        'GH_TOKEN="$(get-key "my key" token)" gh pr merge 1', "GH_TOKEN='a b' gh pr merge 1"):
+            self.assertTrue(hooks.merges(command), command)
+        for command in ('echo "then gh pr merge 12"', 'X="then gh pr merge 1" true', 'git log --grep "do gh pr merge"'):
+            self.assertFalse(hooks.merges(command), command)
         for command in ('cd x && my-gh pr merge 12', 'gh -R a/b pr merge 12', 'gh api -X PUT repos/a/b/pulls/3/merge'):
             self.assertTrue(hooks.merges(command), command)
 
@@ -156,7 +165,35 @@ class Cards(unittest.TestCase):
         self.assertRegex(page, r'\n- \d{4}-\d\d-\d\d \d\d:\d\d Seeds arrived\.\n')
         self.assertRegex(page, r'\n- \d{4}-\d\d-\d\d \d\d:\d\d The beds are full\.\n')
         self.assertNotIn(AGO, page)
+        self.assertIn(f'\n- {AGO} Things are fine.\n', self.read('history/garden.md'))
         self.assertNotIn('Last updated: 2026-01-02', page)
+
+    def test_a_card_text_that_would_damage_the_file_is_refused(self):
+        card = dict(kind='new', title='Eggs', words=['eggs'], text='Four a day.')
+        checked = lambda **kw: learning.checked_card({**card, **kw})
+        checked()
+        for bad in (dict(text='Count: four eggs a day'), dict(text='\nBefore: noon\nmore'), dict(text='a\u2028## b'),
+                    dict(text='a\u0085## b'), dict(title='a\u2028b'), dict(title='a\u2029b'), dict(title='a\u0085b'),
+                    dict(words=['a\u2028b'])):
+            with self.assertRaises(learning.schema.Invalid, msg=bad):
+                checked(**bad)
+
+    def test_a_long_card_can_be_corrected_as_a_whole(self):
+        text = '\n'.join(f'- Rule {n}: check the oven before the bread goes in.' for n in range(48))
+        self.assertGreater(len(text), 2_400)
+        self.learn(dict(kind='replace', old='Short answers', title='Short answers', words=['short'], text=text))
+        self.assertEqual(cards.parse(self.read('cards/rules.md'))[0].text, text)
+
+    def test_remember_this_without_a_place_is_reported_and_not_saved(self):
+        def remember(n, text, **kw):
+            source = dict(profileId='demo', sessionId='two', branchId='main', start=n, end=n, firstId=f'r{n}', lastId=f'r{n}')
+            return self.ok('learning.remember', entries=[dict(source=source, text='Remember this: ' + text)], cards=True, **kw)
+        before = self.read('portrait.md')
+        self.assertEqual(remember(1, 'always greet me first.'), dict(
+            saved=0, refused=0, unsaved=[dict(text='always greet me first.', reason='no-landscape')]))
+        self.assertEqual(remember(2, 'Count: the eggs.', actionLandscape='landscape:rules'), dict(
+            saved=0, refused=1, unsaved=[dict(text='Count: the eggs.', reason='refused')]))
+        self.assertEqual(self.read('portrait.md'), before)
 
     def test_learning_something_unclear_changes_nothing_and_asks(self):
         before = self.read('cards/rules.md')

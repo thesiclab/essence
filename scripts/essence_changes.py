@@ -280,7 +280,8 @@ def remember(args):
     """Save each user message that starts with "remember this" as the person's exact words, without a model.
     entries: [{"source", "text"}], one per user message, each with a source of its own (one journal entry).
     A message saved before, even one undone since, is never saved again. With cards: true it becomes a card of
-    the landscape it matches best, else of actionLandscape; without either it goes to the portrait as before."""
+    the landscape it matches best, else of actionLandscape. What could not be saved comes back in unsaved, so the
+    host can tell the agent; without cards it goes to the portrait."""
     import essence_content as content
     with_cards = args.get('cards', False)
     schema.require(type(with_cards) is bool)
@@ -290,7 +291,7 @@ def remember(args):
         schema.fields(entry, ('source', 'text'))
         schema.source(entry['source'])
     schema.check_messages([{'role': 'user', 'text': e['text']} for e in entries])
-    saved = refused = 0
+    saved, refused, unsaved = 0, 0, []
     with transaction(args, create=True) as (root, db, identity, _):
         history = History(db, identity)
         for entry in entries:
@@ -306,6 +307,9 @@ def remember(args):
                 match = content.best_landscape(root, span)
                 action = args.get('actionLandscape')
                 place = match[0] if match else action if action in content.ids(root, 'landscape') else None
+                if place is None:
+                    unsaved.append({'text': span, 'reason': 'no-landscape'})
+                    continue
             target = {'documentId': place} if place else {'documentId': 'portrait', 'sectionId': facts.REMEMBER_SECTION}
             request = dict(source=source, model={'provider': 'essence', 'id': 'remember-this'}, schemaVersion=2,
                            targets=[target], **({'cards': True} if place else {}))
@@ -330,6 +334,7 @@ def remember(args):
                     raise learning.Refused('scan')
             except (schema.Invalid, learning.Refused):
                 refused += 1  # Too long, or it looks planted. Never saved.
+                unsaved.append({'text': span, 'reason': 'refused'})
                 continue
             event = dict(kind='record', proposalId=opaque(), model=request['model'], source=source,
                          snapshotId=snapshot.id, requestHash=snapshot.request_hash,
@@ -342,7 +347,7 @@ def remember(args):
             history.names.append(approval['file'])
             event['status'] = 'approved'
             saved += 1
-    return {'saved': saved, 'refused': refused}
+    return {'saved': saved, 'refused': refused, **({'unsaved': unsaved} if with_cards and unsaved else {})}
 
 
 def record(args):

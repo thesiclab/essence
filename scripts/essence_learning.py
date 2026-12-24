@@ -23,7 +23,7 @@ NEW = 'landscape:new'
 SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
 NEW_SLUG = re.compile(r'[a-z0-9][a-z0-9-]{2,60}\Z')
 OPS = ('append', 'replace', 'create', 'card')
-MAX_CARD, MAX_WORDS = 1200, 24
+MAX_CARD, MAX_WORDS = 4096, 24
 SUGGESTION_KINDS = ('memory', 'sketchbook', 'section1', 'other')
 CONTROL = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')
 SYSTEM = (
@@ -99,12 +99,14 @@ CARDS_SYSTEM = (
     'acts with its person goes to the target marked "actionRules"; without such a target, make it a suggestion. '
     'First compare it with every card in that target\'s "cards" list, by meaning, not by wording: '
     '{"kind": "same", "old": the exact title of the card that already says it}; '
-    '{"kind": "replace", "old": the title of the card it contradicts or corrects, "title", "words", "text"}; '
+    '{"kind": "replace", "old": the title of the card it contradicts or corrects, "title", "words", "text"}, where '
+    'text replaces the whole card, so repeat every line of the old text that is still true; '
     '{"kind": "new", "title", "words", "text"} when no card covers it; '
     '{"kind": "unclear", "old": the title of the card it touches or null, "text": what the person said, in one '
     'short sentence} when the person may have meant only this moment and not a standing rule. '
     'title: a few words. words: a list of the words the person would likely use when it matters, other words for the '
-    'same thing included (a card about the network also lists wifi). text: one to a few short lines, no heading. '
+    'same thing included (a card about the network also lists wifi). text: one to a few short lines, no heading, '
+    'and never starting with Words:, Updated:, Count: or Before:. '
     'before (optional, new and replace only): "merge", "build" or "orders", for a rule about how the agent acts right '
     'before it merges a pull request, starts an agent, or sends a message to a running agent. '
     'append: {"append": one whole Markdown line, "heading": "## Now"}: current state only. '
@@ -227,7 +229,7 @@ def line(value, limit):
             and '\r' not in value and not CONTROL.search(value) and len(encoded(value)) <= limit)
 
 
-def checked_card(value, remembered):
+def checked_card(value):
     require(isinstance(value, dict) and isinstance(value.get('kind'), str) and value['kind'] in cards.KINDS)
     kind = value['kind']
     fields(value, {'new': ('kind', 'title', 'words', 'text'), 'same': ('kind', 'old'),
@@ -244,11 +246,14 @@ def checked_card(value, remembered):
         for word in words:
             line(word, 80)
             require(',' not in word)
+        # U+2028, U+2029 and U+0085 end a line too: they would split the card's title or Words line.
+        require(all(len(item.splitlines()) == 1 for item in (value['title'], *words)))
     if 'text' in value:
         text = value['text']
         require(isinstance(text, str) and text.strip() and not CONTROL.search(text)
-                and len(encoded(text)) <= (4096 if remembered else MAX_CARD)
-                and not re.search(r'^ {0,3}(?:#{1,6}[ \t]|```|~~~)', text, re.M))
+                and len(encoded(text)) <= MAX_CARD
+                and not cards.KEY.match(text.strip())
+                and not any(re.match(r' {0,3}(?:#{1,6}[ \t]|```|~~~)', item) for item in text.splitlines()))
 
 
 def checked_edits(edits, targets, request_hash, remembered=False, with_cards=False):
@@ -274,7 +279,7 @@ def checked_edits(edits, targets, request_hash, remembered=False, with_cards=Fal
         require((op == 'create') == (document == NEW))
         if op == 'card':
             require(with_cards and document != 'portrait')
-            checked_card(value, remembered and edit['reason'] == facts.REMEMBERED)
+            checked_card(value)
             continue
         if op == 'append':
             if remembered and edit['reason'] == facts.REMEMBERED:
@@ -496,8 +501,12 @@ def render(snapshot, edits, known):
             text = text[:pos] + new + text[pos + len(old):]
             replaced.add(document)
             if snapshot.cards and document != 'portrait':
+                # The whole old line goes to history, with its date, not only the replaced words.
+                before = current[document]
+                start, last = before.rfind('\n', 0, pos) + 1, before.find('\n', pos + len(old) - 1)
                 there = 'history:' + document[10:]
-                current[there] = cards.archive(current[there], document[10:], old, at)
+                current[there] = cards.archive(current[there], document[10:],
+                                               before[start:last if last >= 0 else len(before)], at)
         current[document] = text
         applied.append(edit)
     changes = {d: (texts.get(d), t) for d, t in current.items() if t != texts.get(d)}
