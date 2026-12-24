@@ -38,6 +38,10 @@ With `synthesis: 1`, the companion can [prepare and validate proposals](contract
 
 With `synthesis: 2`, a request that sends `schemaVersion: 2` keeps landscapes current too, the way the hooks synthesis does ([grammar 2](contracts/v1/synthesis.json)). The host picks the targets: portrait sections 2 to 11, up to six landscapes, and permission for one new landscape. The model sees each target's whole text and answers with edits: append a line, replace an exact text that occurs once, or create a landscape. A new landscape needs the house shape (title, `Last updated:`, `Triggers:`, first heading `## Now`) and one new line in section 11 that names it. Section 1, the headings, strokes and brushes never change. Added lines are scanned for secrets, planted instructions, hidden text and web addresses whose host appears in no store document. A failed guard refuses the whole run with a fixed reason. A replace whose old text is missing or repeated is skipped alone. The model's notes for other places go to `synthesis-inbox.md` in the store, never anywhere else. Requests without `schemaVersion` keep grammar 1 unchanged.
 
+With `cards: 1`, cards and history are part of the store. `browse.read` opens `cards:<name>` and `history:<name>`, and `browse.search` finds them. `context.select` with `event: input` and `cards: true` returns the one landscape that matches the message best, whole, and at most five cards. It compares whole words with `Triggers:` and `Words:`, without a model. A word that several landscapes share counts less. Without a good match it returns nothing. Of a page over 10,000 characters it returns the start. `browse.read` with `ages: true` adds the age to each dated line, such as "written 9 days ago"; `context.select` with `cards: true` does the same. `cards.before` returns the cards for a moment, or for a shell `command` that merges a pull request.
+
+A proposal request with `cards: true` files each lesson as a card. The model compares it with the existing cards of the landscape. The same lesson raises `Count:`. A contradiction replaces the card and moves the old one to history. If it is unclear whether the person meant a standing rule, nothing changes and the reply lists it under `ask`, so the agent can ask the person. Essence writes the dates. `actionLandscape` names the landscape for lessons about how the agent acts. A store without cards works as before.
+
 With `hooks: 1`, `check.list` also lists the shipped hooks, marked `shipped: true` with a `kind` of `reply` or `action`. They are on until the person switches them off with `check.set`, and a rule of the person's own with the same ID replaces one. The host supplies facts only it knows; the companion decides. `restart-claim` (reply) catches a reply that claims a restart when the host passes `facts: {"restarted": false}` to `check.evaluate`. `spawn-guard` (action) refuses a new agent while an agent the same session started on the same name or brief still runs: the host calls `hook.evaluate` with `id` and `facts: {"held": [{"key", "agent"}]}` or `{"twice": key}`. `unfinished-work` (reply) catches a reply that moves on from work that ended short: the host passes `facts: {"ended": [{"id", "status"}]}` to `check.evaluate`, listing the background agents and jobs the agent started that ended (`completed`, `failed` or `cancelled`) since the last checked reply. The reply must name each one that failed or was cancelled; the wording is free. The hook does not judge what the reply says about the work, so a reply that names failed work but calls it done passes. Completed work is not checked. `brush-rules` (action) checks, after an edit to a landscape or brush (`facts: {"document": id}`), the store's own `brush-rules.json`; without that file there are no rules. `repo-delete` (action) refuses a command that deletes a GitHub repository (`facts: {"command": text}`) unless its owner is listed in the store's `repo-delete.json` as `{"allowed_owners": ["owner"]}`. The list is empty until the person writes it, and the refusal says how.
 
 With `landscapeCheck: 1`, `landscape.check` lists problems in one landscape or all of them: no `Triggers:` line, a `Last updated:` date older than the newest past date in the file, two lines for one thread label (`STATE`, `STATUS`, `BLOCKED`), a line over 600 characters, and with `brush-rules.json` in the store, a landscape that mentions a platform without naming its brush. It never writes. Recording a grammar 2 proposal reports the same problems for the landscapes it changed as warnings.
@@ -108,16 +112,25 @@ The portrait has eleven sections, in this order:
 
 ### The landscapes
 
-A landscape has six parts:
+A landscape is one short page: about 5,000 characters, never over 10,000. It has a `Last updated:` line, a `Triggers:` line and six parts:
 
-1. What it is and who cares
-2. How it works
-3. Traps
-4. Decisions
-5. Open threads
-6. Where things live
+1. What it is
+2. Now
+3. Watch out for
+4. Strokes
+5. Brushes
+6. Cards
 
-Every line has the form `- fact (date, checked|record|assumed)`. "Checked" means seen first hand. "Record" means taken from a document or a message. "Assumed" means not yet confirmed. When a fact stops being true, the line goes. History belongs in the sketchbook.
+`Triggers:` holds the words that bring the page into a chat. Each line of Now starts with its date and time. Cards lists the titles of the small cards in `cards/<name>.md`. A card holds one lesson, decision or detail:
+
+```
+## Guest access
+Words: wifi, guests, visitors, password
+Updated: 2027-01-22 17:15
+Visitors use the second network. The code is on the fridge.
+```
+
+`Words:` holds the words the person would use, other words for the same thing included. After `Updated:` a card can have `Count: 4` (how often the lesson came up) and `Before: merge`, `Before: build` or `Before: orders` (a rule to show right before a pull request merge, a new agent, or a message to a running agent). Replaced text moves to `history/<name>.md` with the date it was replaced. Nothing is deleted.
 
 ### The strokes
 

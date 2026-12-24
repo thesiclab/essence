@@ -9,7 +9,7 @@ import essence_learning as learning
 import essence_proposal_schema as schema
 
 COMMON = ('path', 'source', 'model')
-OPTIONAL = ('targets', 'schemaVersion', 'facts')
+OPTIONAL = ('targets', 'schemaVersion', 'facts', 'cards', 'actionLandscape')
 DIGEST = 'portrait.md.sha256'
 DOCUMENT = 'portrait.md'
 
@@ -57,7 +57,21 @@ def facts_run(args):
     return value
 
 
+def cards_run(args):
+    """A cards run (capability cards: 1): landscapes learn through their cards; changed pages get dates."""
+    value = args.get('cards', False)
+    schema.require(type(value) is bool and (not value or version(args) == learning.VERSION))
+    if 'actionLandscape' in args:
+        schema.require(value and isinstance(args['actionLandscape'], str))
+    return value
+
+
+def system(args):
+    return learning.CARDS_SYSTEM if cards_run(args) else learning.FACTS_SYSTEM
+
+
 def selected(args):
+    cards_run(args)
     return learning.selected(args) if version(args) == learning.VERSION else schema.selected(args)
 
 
@@ -81,11 +95,34 @@ def landscapes(fd, targets):
     return texts, identities, existing
 
 
+def side_files(fd, targets):
+    """Texts and file identities of the cards and history files of the selected landscapes; '' when absent."""
+    import essence_content as content
+    from essence_journal import PLACES
+    texts, identities = {}, {}
+    for document, _ in targets:
+        if not document.startswith('landscape:') or document == learning.NEW:
+            continue
+        for kind in ('cards', 'history'):
+            key = kind + ':' + document[10:]
+            raw = identity = None
+            try:
+                with content.folder(fd, kind) as folder:
+                    raw, identity = image(folder, document[10:] + '.md', PLACES[kind][1])
+                texts[key] = (raw or b'').decode('utf-8')
+            except FileNotFoundError:
+                texts[key] = ''
+            except UnicodeError:
+                raise schema.Invalid() from None
+            identities[key] = identity
+    return texts, identities
+
+
 def known_texts(fd):
-    """Every document a planted web address could hide behind: portrait, landscapes, strokes, brushes."""
+    """Every document a planted web address could hide behind: portrait, landscapes, cards, strokes, brushes."""
     import essence_content as content
     texts = []
-    for kind in ('portrait', 'landscape', 'stroke', 'brush'):
+    for kind in ('portrait', 'landscape', 'cards', 'stroke', 'brush'):
         for identifier in content.ids(fd, kind):
             texts.append(content.read_bytes(fd, identifier).decode('utf-8', 'replace'))
     return texts
@@ -102,6 +139,9 @@ def base(fd, args, targets):
     if version(args) == learning.VERSION:
         texts, extra, existing = landscapes(fd, targets)
         snapshot = learning.Snapshot(raw, identity, args, targets, texts, existing)
+        if snapshot.cards:
+            snapshot.files, more = side_files(fd, targets)
+            extra.update(more)
     else:
         extra = {}
         snapshot = schema.Snapshot(raw, identity, args, targets)
@@ -132,9 +172,9 @@ def validated(fd, args):
 
 def landscape_warnings(fd, outcome):
     import essence_landscapes as landscapes_check
-    touched = [d for d in outcome.changes if d != 'portrait']
+    touched = [d for d in outcome.changes if d.startswith('landscape:')]
     checker = landscapes_check.Store(fd)
-    checker.cache.update({d: after for d, (_, after) in outcome.changes.items() if d != 'portrait'})
+    checker.cache.update({d: after for d, (_, after) in outcome.changes.items() if d in touched})
     return checker.check(touched)
 
 
@@ -177,7 +217,7 @@ def validated_facts(fd, args, pending):
     """Check a facts answer against the very messages prepared. pending: {sectionId: [{"id", "text"}]}."""
     snapshot = bound(fd, args)
     schema.check_messages(args['messages'])
-    snapshot.payload(args['messages'], system=learning.FACTS_SYSTEM)
+    snapshot.payload(args['messages'], system=system(args))
     if snapshot.id != args['snapshotId']:
         raise StoreError('conflict', 'The messages are not the ones this proposal was prepared from.')
     edits, suggestions, items = learning.parse_output(args['output'], snapshot, facts=True)
@@ -230,7 +270,7 @@ def prepare(args):
             snapshot = base(fd, args, targets)
             if run:
                 import essence_changes as changes
-                return snapshot.payload(args['messages'], system=learning.FACTS_SYSTEM,
+                return snapshot.payload(args['messages'], system=system(args),
                                         pending=changes.pending_facts(fd, args['source']['profileId']),
                                         view=model_view(fd, args['messages'], known_texts(fd)))
             return snapshot.payload(args['messages'], False) if compact else snapshot.payload(args['messages'])
@@ -239,7 +279,13 @@ def prepare(args):
 def facts_reply(checked, proposal=None):
     """What a host shows: each fact's label, whether it waits for review, and the proposal that holds it."""
     return {'facts': [{'label': f['label'], 'held': f['held'], 'proposalId': f.get('proposalId', proposal)}
-                      for f in checked.kept + checked.held], 'factsSkipped': checked.skipped}
+                      for f in checked.kept + checked.held], 'factsSkipped': checked.skipped,
+            **asked(checked.outcome)}
+
+
+def asked(outcome):
+    """Lessons the model could not settle: the host tells the agent to ask the person. Nothing was changed."""
+    return {'ask': outcome.ask} if outcome.ask else {}
 
 
 def validate(args):
@@ -256,7 +302,7 @@ def validate(args):
             if version(args) == learning.VERSION:
                 _, outcome, suggestions, _ = validated_v2(fd, args)
                 return {'edits': outcome.applied, 'skipped': outcome.skipped, 'warnings': outcome.warnings,
-                        'suggestions': len(suggestions)}
+                        'suggestions': len(suggestions), **asked(outcome)}
             _, edits, _ = validated(fd, args)
             return {'edits': edits}
 

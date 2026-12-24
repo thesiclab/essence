@@ -118,6 +118,15 @@ def repo_deletes(command):
     return found
 
 
+GH_MERGE = re.compile(CMD + r"(?:[\w./~-]*/)?(?:[\w]+-)?gh\s+(?:-\S+\s+\S+\s+)*(?:pr\s+(?:-\S+\s+\S+\s+)*merge\b|api\b[^\n;&|]*/pulls/[^/\s]+/merge\b)")
+
+
+def merges(command):
+    """True when the command merges a pull request."""
+    text = SAY.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + "''", HEREDOC.sub('\n', command))
+    return bool(GH_MERGE.search(text))
+
+
 def _allowed(root):
     try:
         raw = json.loads(store.read_at(root, OWNERS_FILE, 64 * 1024).decode('utf-8'))

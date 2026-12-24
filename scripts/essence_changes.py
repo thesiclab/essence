@@ -5,6 +5,7 @@ import json
 import os
 import uuid
 
+import essence_cards as cards
 import essence_facts as facts
 import essence_journal as journal
 import essence_learning as learning
@@ -58,7 +59,7 @@ class History:
                                                           targets=learning.wire_targets(event['targets'])))
                         schema.require(selected == event['targets'])
                         learning.checked_edits(event['edits'], selected, event['requestHash'],
-                                               event.get('remembered') is True)
+                                               event.get('remembered') is True, event.get('cards') is True)
                         learning.checked_suggestions(event['suggestions'])
                     else:
                         schema.require('schemaVersion' not in event)
@@ -124,7 +125,7 @@ def recover(args):
 
 def summary(r):
     item = {k: r[k] for k in ('proposalId', 'status', 'source', 'model')}
-    labels = [label for e in r['edits'] if 'append' in e and (label := facts.label(e['reason']))]
+    labels = [label for e in r['edits'] if ('append' in e or 'card' in e) and (label := facts.label(e['reason']))]
     if labels:
         # facts: 1. Each learned fact's label: change, correction or ambiguous.
         item['labels'] = labels
@@ -170,7 +171,30 @@ def proposal_args(r):
                 [{'documentId': 'portrait', 'sectionId': t} for t in r['targets']])
     if v2:
         args['schemaVersion'] = learning.VERSION
+        if r.get('cards') is True:
+            args['cards'] = True
     return args
+
+
+def landing(root, snapshot, outcome):
+    """The files an outcome changes, as (before, after) bytes, and the file identities they replace."""
+    files, expected = {}, {}
+    for document, (before, after) in outcome.changes.items():
+        data = after.encode()
+        if document == 'portrait':
+            files['portrait'] = (snapshot.text.encode(), data)
+            files['digest'] = (snapshot.stamp, (schema.digest(data) + '  portrait.md\n').encode())
+            expected.update(portrait=snapshot.identities['portrait'], digest=snapshot.identities['digest'])
+            continue
+        files[document] = (None if before is None else before.encode(), data)
+        expected[document] = snapshot.identities.get(document)
+        if before is None:
+            try:
+                mkdir_at(root, journal.where(document)[0])
+                os.fsync(root)
+            except FileExistsError:
+                pass
+    return files, expected
 
 
 def pending_facts(root, profile):
@@ -221,7 +245,8 @@ def record_facts(args, targets, output_hash):
                                                                      args['source']['profileId']))
         snapshot, outcome = checked.snapshot, checked.outcome
         base = dict(kind='record', model=args['model'], snapshotId=snapshot.id, requestHash=snapshot.request_hash,
-                    outputHash=output_hash, schemaVersion=learning.VERSION, suggestions=[], skipped=[], warnings=[])
+                    outputHash=output_hash, schemaVersion=learning.VERSION, suggestions=[], skipped=[], warnings=[],
+                    **({'cards': True} if snapshot.cards else {}))
         waiting = checked.held
         alone = waiting and not (outcome.applied or checked.suggestions)
         for number, fact in enumerate(waiting):
@@ -254,7 +279,11 @@ def held(r):
 def remember(args):
     """Save each user message that starts with "remember this" as the person's exact words, without a model.
     entries: [{"source", "text"}], one per user message, each with a source of its own (one journal entry).
-    A message saved before, even one undone since, is never saved again."""
+    A message saved before, even one undone since, is never saved again. With cards: true it becomes a card of
+    the landscape it matches best, else of actionLandscape; without either it goes to the portrait as before."""
+    import essence_content as content
+    with_cards = args.get('cards', False)
+    schema.require(type(with_cards) is bool)
     entries = args['entries']
     schema.require(isinstance(entries, list) and 1 <= len(entries) <= 128)
     for entry in entries:
@@ -272,33 +301,44 @@ def remember(args):
             if history.match(source)[1] is not None:
                 continue
             span = ' '.join(text.split())
+            place = None
+            if with_cards:
+                match = content.best_landscape(root, span)
+                action = args.get('actionLandscape')
+                place = match[0] if match else action if action in content.ids(root, 'landscape') else None
+            target = {'documentId': place} if place else {'documentId': 'portrait', 'sectionId': facts.REMEMBER_SECTION}
             request = dict(source=source, model={'provider': 'essence', 'id': 'remember-this'}, schemaVersion=2,
-                           targets=[{'documentId': 'portrait', 'sectionId': facts.REMEMBER_SECTION}])
+                           targets=[target], **({'cards': True} if place else {}))
             snapshot = proposal.base(root, request, proposal.selected(request))
-            if facts.duplicate(span, snapshot.target_text('portrait', facts.REMEMBER_SECTION)):
+            if place:
+                held = cards.parse(snapshot.files['cards:' + place[10:]])
+                if any(c.text == span for c in held):
+                    continue
+                change = {'card': cards.remembered(span, held)}
+            elif facts.duplicate(span, snapshot.target_text('portrait', facts.REMEMBER_SECTION)):
                 continue
+            else:
+                change = {'append': span}
             snapshot.payload([{'role': 'user', 'text': entry['text']}])
-            edit = {'documentId': 'portrait', 'sectionId': facts.REMEMBER_SECTION, 'reason': facts.REMEMBERED,
-                    'baseHash': learning.target_hash(snapshot.request_hash, 'portrait', facts.REMEMBER_SECTION),
-                    'append': span}
+            edit = {**target, 'reason': facts.REMEMBERED, **change,
+                    'baseHash': learning.target_hash(snapshot.request_hash, target['documentId'],
+                                                     target.get('sectionId'))}
             try:
-                learning.checked_edits([edit], snapshot.targets, snapshot.request_hash, True)
+                learning.checked_edits([edit], snapshot.targets, snapshot.request_hash, True, bool(place))
                 outcome = learning.render(snapshot, [edit], proposal.known_texts(root))
+                if not outcome.applied:
+                    raise learning.Refused('scan')
             except (schema.Invalid, learning.Refused):
                 refused += 1  # Too long, or it looks planted. Never saved.
                 continue
             event = dict(kind='record', proposalId=opaque(), model=request['model'], source=source,
                          snapshotId=snapshot.id, requestHash=snapshot.request_hash,
                          outputHash=schema.digest(schema.encoded(span)), schemaVersion=2, targets=snapshot.targets,
-                         edits=[edit], suggestions=[], skipped=[], warnings=[], remembered=True)
+                         edits=[edit], suggestions=[], skipped=[], warnings=[], remembered=True,
+                         **({'cards': True} if place else {}))
             commit_record(root, db, identity, history, event)
-            _, after = outcome.changes['portrait']
-            data = after.encode()
-            files = {'portrait': (snapshot.text.encode(), data),
-                     'digest': (snapshot.stamp, (schema.digest(data) + '  portrait.md\n').encode())}
             approval = dict(kind='approve', transactionId=opaque(), proposalId=event['proposalId'])
-            journal.commit(root, db, identity, history.names, approval, files,
-                           {k: snapshot.identities[k] for k in files})
+            journal.commit(root, db, identity, history.names, approval, *landing(root, snapshot, outcome))
             history.names.append(approval['file'])
             event['status'] = 'approved'
             saved += 1
@@ -338,7 +378,9 @@ def record(args):
             snapshot, outcome, suggestions, known = proposal.validated_v2(root, args)
             edits = outcome.applied
             reply = dict(skipped=outcome.skipped, warnings=outcome.warnings)
-            extra = dict(schemaVersion=learning.VERSION, suggestions=suggestions, **reply)
+            extra = dict(schemaVersion=learning.VERSION, suggestions=suggestions, **reply,
+                         **({'cards': True} if snapshot.cards else {}))
+            reply.update(proposal.asked(outcome))
         else:
             snapshot, edits, _ = proposal.validated(root, args)
             extra = {}
@@ -412,21 +454,7 @@ def decide(args, kind):
             expected.update(portrait=snapshot.identities['portrait'], digest=snapshot.identities['digest'])
         elif kind == 'approve' and r.get('schemaVersion', 1) == learning.VERSION:
             snapshot, outcome, _, known = proposal.validated_v2(root, proposal_args(r))
-            for document, (before, after) in outcome.changes.items():
-                if document == 'portrait':
-                    data = after.encode()
-                    files['portrait'] = (snapshot.text.encode(), data)
-                    files['digest'] = (snapshot.stamp, (schema.digest(data) + '  portrait.md\n').encode())
-                    expected.update(portrait=snapshot.identities['portrait'], digest=snapshot.identities['digest'])
-                else:
-                    files[document] = (None if before is None else before.encode(), after.encode())
-                    expected[document] = snapshot.identities.get(document)
-            if outcome.created:
-                try:
-                    mkdir_at(root, journal.LANDSCAPES)
-                    os.fsync(root)
-                except FileExistsError:
-                    pass
+            files, expected = landing(root, snapshot, outcome)
         elif kind == 'approve':
             snapshot, edits, after = proposal.validated(root, proposal_args(r))
             expected = snapshot.identities
@@ -505,7 +533,7 @@ OPERATIONS = {
     'proposal.approve': operation(lambda a: decide(a, 'approve'), PID),
     'proposal.reject': operation(lambda a: decide(a, 'reject'), PID),
     'proposal.recover': operation(recover),
-    'learning.remember': operation(remember, ('entries',)),
+    'learning.remember': operation(remember, ('entries',), ('cards', 'actionLandscape')),
     'learning.pendingFacts': operation(lambda a: pending_list(a), ('profileId',)),
     'history.list': operation(lambda a: listing(a, True), ('profileId',), PAGE),
     'history.previewUndo': operation(lambda a: undo(a, True), TID),

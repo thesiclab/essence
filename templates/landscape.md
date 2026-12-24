@@ -1,28 +1,30 @@
 <!--
-Essence landscape template. Copy to ~/.claude/essence/landscapes/<name>.md and list it in portrait section 11.
-Line format: - fact (date, checked|record|assumed)
-  checked = seen first hand, record = from a document or a message, assumed = not yet confirmed.
-A landscape says what is true now. Remove a line when it stops being true. History goes in the sketchbook.
-Keep each landscape under 60 KB.
-List the strokes that act on this ground in the part they act on: - Stroke: <name> (strokes/<name>.md). Shortcut: <command>.
-List the brushes this work uses in a short Brushes part: - Brush: <name> (brushes/<name>.md). <one phrase on scope>.
+Essence landscape template. Copy to ~/.claude/essence/landscapes/<name>.md.
+One short page: aim for 5,000 characters, never over 10,000. The details go on cards in cards/<name>.md.
+Triggers: the words that should bring this page into a chat, other words for the same thing included.
+A page says what is true now. Replaced text goes to history/<name>.md with the date. Nothing is deleted.
+List the strokes that act on this ground in the Strokes part: - Stroke: <name> (strokes/<name>.md). Shortcut: <command>.
+List the brushes this work uses in the Brushes part: - Brush: <name> (brushes/<name>.md). <one phrase on scope>.
 -->
 # Landscape: NAME
 
-## 1. What it is and who cares
-<!-- What this area of work is, who owns it, who depends on it. -->
+Last updated: YYYY-MM-DD
+Triggers: 
 
-## 2. How it works
-<!-- The moving parts and how they connect. -->
+## What it is
+<!-- What this area of work is and who cares about it. -->
 
-## 3. Traps
+## Now
+<!-- The current state. Each line starts with its date and time. Rewrite a line in place when the state changes. -->
+
+## Watch out for
 <!-- Facts that read backwards, past mistakes, things that fail without a sound. -->
 
-## 4. Decisions
-<!-- Standing decisions with the reason in one clause. -->
+## Strokes
+<!-- The procedures for this work. -->
 
-## 5. Open threads
-<!-- Work in progress and its current state. Rewrite a line in place when the state changes. -->
+## Brushes
+<!-- The logins, roles and tools this work uses. -->
 
-## 6. Where things live
-<!-- Files, folders, links, dashboards, the people to ask. -->
+## Cards
+<!-- The titles of the cards in cards/<name>.md, one per line. -->

@@ -8,17 +8,22 @@ import re
 import secrets
 import stat
 
+import essence_cards as cards
 import essence_store as store
 from essence_platform import exchange
 from essence_proposal import image
 
 
-FOLDERS = {'portrait': None, 'landscape': 'landscapes', 'stroke': 'strokes', 'brush': 'brushes', 'month': 'sketchbook'}
+FOLDERS = {'portrait': None, 'landscape': 'landscapes', 'stroke': 'strokes', 'brush': 'brushes', 'month': 'sketchbook',
+           'cards': 'cards', 'history': 'history'}
 SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
-LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000}
+LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000,
+         'cards': 256_000, 'history': 4 * 1024 * 1024}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
-CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1}
+CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1, 'cards': 1}
+# A landscape page up to this many characters is handed over whole; of a longer one, only the start.
+WHOLE_PAGE, PAGE_START, BEST_CARDS = 10_000, 3_072, 5
 
 
 def invalid():
@@ -168,7 +173,7 @@ def info(root, identifier, fallback):
     item = {'id': identifier, 'kind': kind, 'title': 'Portrait' if kind == 'portrait' else leaf[:-3]}
     with folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
         store.private_file(fd, LIMIT[kind])
-        if kind == 'month':
+        if kind in ('month', 'cards', 'history'):
             return item
         if kind == 'landscape':
             with os.fdopen(fd, 'rb', closefd=False) as source:
@@ -270,6 +275,12 @@ def sections(data, title):
     return result
 
 
+def aged(data, start, size):
+    """One page of a landscape or cards file with the age of each dated line; cursors stay those of the file."""
+    lo = len(decoded(data[:start]))
+    return cards.aged(decoded(data), cards.now(), lo, lo + len(decoded(data[start:start + size])))
+
+
 def browse_read(a):
     identifier = a['id']
     kind, leaf = split_id(identifier)
@@ -282,6 +293,10 @@ def browse_read(a):
         section = text(a['section'], 640).strip()
         if '\n' in section or '\r' in section:
             invalid()
+    ages = a.get('ages', False)
+    if type(ages) is not bool:
+        invalid()
+    ages = ages and kind in ('landscape', 'cards')
     with reading(a['path']) as root, folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
         initial = store.private_file(fd, LIMIT[kind])
         size = initial.st_size
@@ -291,9 +306,10 @@ def browse_read(a):
         start = integer(a.get('cursor', 0), 0, size)
         with os.fdopen(fd, 'rb', closefd=False) as stream:
             detail = {}
-            if kind in ('landscape', 'stroke'):
+            if kind in ('landscape', 'stroke', 'cards'):
                 data = stream.read()
-                detail['links'] = linked(root, data)
+                if kind != 'cards':
+                    detail['links'] = linked(root, data)
                 if kind == 'landscape':
                     detail['triggers'], base = landscape_state(root, leaf, data)
                 else:
@@ -319,10 +335,13 @@ def browse_read(a):
         check_snapshot()
         if section is not None:
             # Two headings with the same text: both are returned, each with its line number.
-            return {'id': identifier, 'section': section, 'sections': sections(data, section), 'baseHash': base,
-                    **detail}
+            found = sections(data, section)
+            if ages:
+                for item in found:
+                    item['text'] = aged(data, item['cursor'], len(item['text'].encode()))
+            return {'id': identifier, 'section': section, 'sections': found, 'baseHash': base, **detail}
         end = page_end(page, PAGE)
-        return {'id': identifier, 'text': decoded(page[:end]), 'baseHash': base, **detail,
+        return {'id': identifier, 'text': aged(data, start, end) if ages else decoded(page[:end]), 'baseHash': base, **detail,
                 'nextCursor': start + end if start + end < size else None}
 
 
@@ -401,7 +420,7 @@ def browse_create(a):
     body = re.sub(r'<!--.*?-->\n?', '', template, flags=re.S).lstrip()
     content = body.replace('~/.claude/essence/', '').replace(': NAME', ': ' + title, 1)
     if kind == 'landscape':
-        content = set_terms(content, a.get('triggers', []))
+        content = set_terms(content.replace('YYYY-MM-DD', cards.stamp(cards.now()), 1), a.get('triggers', []))
     data = content.encode()
     with store.open_store(a['path'], exclusive=True) as root:
         store.require_native(root)
@@ -471,6 +490,62 @@ def browse_edit(a):
     return {'id': identifier, 'baseHash': checksum}
 
 
+def all_cards(root):
+    return {(i, n): card for i in ids(root, 'cards') for n, card in enumerate(cards.parse(decoded(read_bytes(root, i))))}
+
+
+def best_landscape(root, query):
+    """(id, bytes) of the one landscape whose triggers match best, or None."""
+    fallback = old_index(decoded(read_bytes(root, 'portrait')))
+    pages = {i: read_bytes(root, i) for i in ids(root, 'landscape')}
+    found = cards.best(query, {(i,): landscape_terms(decoded(data), i[10:], fallback) for i, data in pages.items()}, 1)
+    return (found[0][0], pages[found[0][0]]) if found else None
+
+
+def pick(root, query, budget):
+    """The best matching landscape page and the best few cards; nothing without a good match."""
+    at, items, omitted = cards.now(), [], []
+    if page := best_landscape(root, query):
+        text = decoded(page[1])
+        data = cards.aged(text, at).encode()
+        room = budget if len(text) <= WHOLE_PAGE else min(budget, PAGE_START)
+        end = page_end(data, room)
+        items.append({'id': page[0], 'text': decoded(data[:end]), 'omitted': end < len(data)})
+        budget -= end
+    known, chosen = all_cards(root), {}
+    for key in cards.best(query, {key: card.words for key, card in known.items()}, BEST_CARDS):
+        text = known[key].render(at)
+        # One item per cards file; its cards are separated by a blank line.
+        size = len(text.encode()) + 1
+        if size > budget:
+            omitted.append(key[0])
+            continue
+        budget -= size
+        chosen.setdefault(key[0], []).append(text)
+    items += [{'id': i, 'text': '\n'.join(texts), 'omitted': False} for i, texts in chosen.items()]
+    return {'items': items, 'omittedIds': list(dict.fromkeys(i for i in omitted if i not in chosen))}
+
+
+def cards_before(a):
+    """The cards to show before an action: a pull request merge (told from a shell command), a new agent
+    (build) or a message to a running agent (orders)."""
+    if ('command' in a) == ('before' in a):
+        invalid()
+    if 'command' in a:
+        from essence_hooks import merges
+        if not isinstance(a['command'], str):
+            invalid()
+        moment = 'merge' if merges(a['command']) else None
+    else:
+        moment = a['before']
+        if moment not in cards.MOMENTS:
+            invalid()
+    with reading(a['path']) as root:
+        at = cards.now()
+        return {'cards': [{'id': i, 'text': card.render(at)} for (i, _), card in all_cards(root).items()
+                          if card.before == moment] if moment else []}
+
+
 def context_select(a):
     event = a['event']
     if event not in ('start', 'resume', 'switch', 'compact', 'input'):
@@ -483,11 +558,16 @@ def context_select(a):
     if sketch_bytes and event == 'input':
         invalid()
     query = text(a.get('query', ''), 64000, empty=True).casefold()
+    with_cards = a.get('cards', False)
+    if type(with_cards) is not bool:
+        invalid()
     with reading(a['path']) as root:
         snapshots, selected = {}, []
         if event == 'input':
             if not query:
                 return {'items': [], 'omittedIds': []}
+            if with_cards:
+                return pick(root, query, budget)
             fallback = old_index(decoded(read_bytes(root, 'portrait')))
             for i in ids(root, 'landscape'):
                 # Use exactly the bytes whose trigger matched, even for a legacy
@@ -512,6 +592,8 @@ def context_select(a):
                 continue
             try:
                 data = snapshots[i] if i in snapshots else read_bytes(root, i)
+                if with_cards and i == action:
+                    data = cards.aged(decoded(data), cards.now()).encode()
                 whole_size = len(portrait) if i == 'portrait' else len(data)
             except FileNotFoundError:
                 omitted.append(i)
@@ -546,7 +628,7 @@ SEARCH_FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(.*)\Z')
 
 
 def matching_lines(root, term):
-    for kind in ('portrait', 'landscape', 'month'):
+    for kind in ('portrait', 'landscape', 'cards', 'month', 'history'):
         for identifier in sorted(ids(root, kind)):
             _, leaf = split_id(identifier)
             file = f'{FOLDERS[kind]}/{leaf}' if FOLDERS[kind] else leaf
@@ -602,9 +684,10 @@ def browse_search(a):
 
 OPERATIONS = {'browse.list': browse_list, 'browse.read': browse_read, 'browse.create': browse_create,
               'browse.edit': browse_edit, 'browse.triggers': browse_edit, 'browse.search': browse_search,
-              'context.select': context_select}
+              'context.select': context_select, 'cards.before': cards_before}
 REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.create': {'path', 'kind', 'slug', 'title'},
             'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
-            'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}}
-OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query', 'section'}, 'browse.create': {'triggers'},
-            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes'}}
+            'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}, 'cards.before': {'path'}}
+OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query', 'section', 'ages'}, 'browse.create': {'triggers'},
+            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes', 'cards'},
+            'cards.before': {'before', 'command'}}
