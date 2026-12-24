@@ -1,6 +1,6 @@
 {
   "name": "@thesiclab/essence",
-  "version": "3.12.0",
+  "version": "3.13.0",
   "description": "Local Essence memory engine, portable templates and legacy harness installer",
   "license": "MIT",
   "repository": {
@@ -34,6 +34,7 @@
     "scripts/essence_changes.py",
     "scripts/essence_receipts.py",
     "scripts/essence_journal.py",
+    "scripts/essence_cards.py",
     "scripts/essence_content.py",
     "scripts/essence_sketch.py",
     "scripts/essence_checks.py",
@@ -55,6 +56,7 @@
     "examples/brush-rules-example.json",
     "examples/cabinet-example.md",
     "examples/checks-example.json",
+    "examples/cards-example.md",
     "examples/landscape-example.md",
     "examples/portrait-example.md",
     "examples/settings-hooks-reread.json",
