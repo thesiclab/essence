@@ -118,6 +118,23 @@ def repo_deletes(command):
     return found
 
 
+# A merge is often guarded, so its command position also follows then, do, else, { and a case label, and a
+# variable in front may have a quoted value or a $(...) with spaces.
+SUBST = r"\$\((?:[^()]|\([^()]*\))*\)"
+VALUE = (r"(?:\"(?:" + SUBST + r"|\$(?!\()|[^\"\\$]|\\.)*\"|'[^']*'|" + SUBST + r"|\$(?!\()|[^\s\"'`;&|()$])*")
+MERGE_CMD = (r"(?:^|[;&|(\n`]|\$\(|\)\s*(?=\{)|(?:\bin\s|;;|\n)[^\n()]{0,300}\)"
+             r"|(?:(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\s+|eval\s+|ssh\s+[^\n;&|]*?\s)[\"'])\s*"
+             r"(?:(?:then|do|else|\{)\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=" + VALUE + r"\s+)*"
+             r"(?:(?:sudo|env|xargs|nohup|time|command|exec|timeout\s+\S+)\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=" + VALUE + r"\s+)*")
+GH_MERGE = re.compile(MERGE_CMD + r"(?:[\w./~-]*/)?(?:[\w]+-)?gh\s+(?:-\S+\s+\S+\s+)*(?:pr\s+(?:-\S+\s+\S+\s+)*merge\b|api\b[^\n;&|]*/pulls/[^/\s]+/merge\b)")
+
+
+def merges(command):
+    """True when the command merges a pull request."""
+    text = SAY.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + "''", HEREDOC.sub('\n', command))
+    return bool(GH_MERGE.search(text))
+
+
 def _allowed(root):
     try:
         raw = json.loads(store.read_at(root, OWNERS_FILE, 64 * 1024).decode('utf-8'))

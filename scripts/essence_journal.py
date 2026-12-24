@@ -15,9 +15,9 @@ from essence_proposal_schema import MAX_PORTRAIT, compact, digest
 EVENT = re.compile(r'event-[0-9]{16}\.json\Z')
 HASH = re.compile(r'[0-9a-f]{64}\Z')
 FILES = {'portrait': (DOCUMENT, MAX_PORTRAIT), 'digest': (DIGEST, 256)}
-# Learning may also change landscapes: one file kind per landscape, in the landscapes folder.
-LANDSCAPE = re.compile(r'landscape:([a-zA-Z0-9][a-zA-Z0-9_-]{0,119})\Z')
-LANDSCAPES, MAX_LANDSCAPE = 'landscapes', 256_000
+# Learning may also change landscapes, their cards and their history: one file kind per file.
+LANDSCAPE = re.compile(r'(landscape|cards|history):([a-zA-Z0-9][a-zA-Z0-9_-]{0,119})\Z')
+PLACES = {'landscape': ('landscapes', 256_000), 'cards': ('cards', 256_000), 'history': ('history', 4 * 1024 * 1024)}
 MAX_EVENT = 131072
 
 
@@ -28,7 +28,8 @@ def where(kind):
     match = LANDSCAPE.fullmatch(kind) if isinstance(kind, str) else None
     if not match:
         unsafe()
-    return LANDSCAPES, match[1] + '.md', MAX_LANDSCAPE
+    folder, limit = PLACES[match[1]]
+    return folder, match[2] + '.md', limit
 
 
 def may_be_absent(kind):

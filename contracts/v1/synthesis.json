@@ -242,6 +242,20 @@
     }
   ],
   "grammar2": {
+    "cards": {
+      "capability": 1,
+      "notes": "With cards: true (schemaVersion 2) on proposal.prepare, validate and record, each landscape target carries its cards and an edit may use card instead of append, replace or create. kind same raises Count: and the date; replace swaps the card and moves the old one to history:<slug>; new adds a card and its title to the ## Cards part; unclear changes nothing and comes back in ask. A card edit that names no existing card, repeats a title or looks planted is skipped. The engine writes every date, dates changed ## Now lines and Last updated:, and archives replaced page text. A created page starts with ## What it is and needs no line in portrait section landscapes. Optional actionLandscape marks the target for lessons about how the agent acts. learning.remember takes cards and actionLandscape too: each message becomes a card of the landscape it matches best, else of actionLandscape. A message that could not be saved comes back in unsaved with its text and a reason, no-landscape or refused.",
+      "edits": [
+        { "documentId": "landscape:baking", "baseHash": "$BASE_BAKING", "reason": "Said again.", "card": { "kind": "same", "old": "Oven timer" } },
+        {
+          "documentId": "landscape:baking",
+          "baseHash": "$BASE_BAKING",
+          "reason": "The person corrected it.",
+          "card": { "kind": "replace", "old": "Oven heat", "title": "Oven heat", "words": ["oven", "hot", "temperature"], "text": "The oven runs hot by five degrees." }
+        }
+      ],
+      "ask": [{ "documentId": "landscape:baking", "title": "Oven timer", "text": "Skip the timer today." }]
+    },
     "landscapeAppend": {
       "capability": 1,
       "notes": "With landscapeAppend: 1, a grammar-2 append to an existing landscape may specify heading, the exact unique ATX heading line outside fenced code. The append goes at the end of that section, including subsections, or at end of file without heading. Missing or ambiguous headings refuse the proposal. A caller supplying the append directly may pass includeTargetText: false to proposal.prepare with exactly one existing landscape target; the response omits target text but still binds the current revision."

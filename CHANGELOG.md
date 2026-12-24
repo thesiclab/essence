@@ -6,11 +6,18 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ### Added
 
+- Cards and history (`cards: 1`). A landscape is one short page; its details are small cards in `cards/<name>.md`, and replaced text moves to `history/<name>.md` with the date. `browse.read` opens both and `browse.search` finds them (#105).
+- `context.select` with `cards: true` answers a message with the one best matching landscape page and at most five cards, by whole words in `Triggers:` and `Words:`. A word that several landscapes share counts less, and without a good match nothing is added (#105).
+- Essence writes the date and time on cards and `## Now` lines, and hands them over with their age, such as "written 9 days ago" (#105).
+- `cards.before` returns the cards with a `Before:` line for a pull request merge, a new agent or a message to a running agent (#105).
+- Learning with `cards: true` files each lesson in the landscape it is about: the same lesson raises `Count:`, a contradiction replaces the card and keeps the old one in history, and an unclear one changes nothing and comes back so the agent can ask (#105).
 - Three more shipped hooks, on by default and switched like any check: `unfinished-work` catches a reply that does not name background work that failed or was cancelled, and accepts any wording that names it; `brush-rules` checks the store's own `brush-rules.json` after a landscape or brush edit; `repo-delete` refuses a command that deletes a GitHub repository unless the person lists its owner in the store's `repo-delete.json` (empty by default).
 - Essence for Hermes shows a short note after a terminal install: how to turn it on, how to check that it is on, and how to turn automatic learning off. The setup guide now says what to do after a terminal, Desktop, chat or unattended install.
 
 ### Changed
 
+- Restart every open session at the update. Once a card is learned, Essence 3.12.0 and older refuse the store's change history and can no longer learn or undo there. No notes are lost (#105).
+- The landscape template and example follow the new page format: What it is, Now, Watch out for, Strokes, Brushes, Cards (#105).
 - Essence for Hermes no longer has an upper Hermes version limit: `requires_hermes` is `>=1.0.5` in `adapters/hermes/plugin.yaml` and the catalog entry.
 - The Essence for Hermes README and catalog entry say first that Essence gives an agent an identity, and that Hermes keeps its own memory and Essence works beside it.
 - With Essence for Hermes, the agent writes its own Identity. While it is empty, the agent answers you and does the task first, then writes a short one by itself, without asking. Later it keeps it up to date, and saves a name you give it at once. The tool descriptions say what each tool is for and when to use it (#103).

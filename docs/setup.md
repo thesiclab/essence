@@ -574,7 +574,7 @@ Each step below takes about five minutes. Each new file starts from a template. 
 
 ### Add a landscape
 
-A landscape is one area of work: what is true there now. The rule: one fact per line, in the form `- fact (date, checked|record|assumed)`. When a fact stops being true, the line goes.
+A landscape is one area of work: what is true there now, on one short page. Details go on small cards in `cards/<name>.md`. When text is replaced, move the old text to `history/<name>.md` with the date.
 
 Copy the template. Use a short name for the area:
 
