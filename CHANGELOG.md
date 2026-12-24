@@ -13,6 +13,7 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 - Essence for Hermes no longer has an upper Hermes version limit: `requires_hermes` is `>=1.0.5` in `adapters/hermes/plugin.yaml` and the catalog entry.
 - The Essence for Hermes README and catalog entry say first that Essence gives an agent an identity, and that Hermes keeps its own memory and Essence works beside it.
+- With Essence for Hermes, the agent writes its own Identity. While it is empty, the agent answers you and does the task first, then writes a short one by itself, without asking. Later it keeps it up to date, and saves a name you give it at once. The tool descriptions say what each tool is for and when to use it (#103).
 
 ### Fixed
 
