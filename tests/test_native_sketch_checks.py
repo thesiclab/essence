@@ -318,26 +318,78 @@ class MoreShippedHooks(unittest.TestCase):
         self.write('brush-rules.json', json.dumps(rules))
         self.write('brushes/kettle-login.md', '# Brush: kettle-login\n\nRead the current Kettlecloud docs first.\n')
 
+    TEA = ('# Tea\n\nLast updated: 2026-01-02\nTriggers: tea, kettle\n\n- STATE 2026-01-02 We use Kettlecloud.\n'
+           '- Brushes: none\n')
+
+    def tea(self, old='', new='', **facts):
+        """The reason after an edit left the clean page with `old` replaced by `new`, or None."""
+        self.write('landscapes/tea.md', self.TEA.replace(old, new, 1) if old else self.TEA + new)
+        fired = self.action('brush-rules', document='landscape:tea', **facts)
+        return fired and fired['reason']
+
     def test_brush_rules_fire_after_an_edit_that_breaks_the_persons_rules(self):
         self.brushes()
-        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: none\n')
-        fired = self.action('brush-rules', document='landscape:tea')
-        self.assertEqual('brush-rules', fired['id'])
-        self.assertIn('landscape:tea: Mentions Kettlecloud', fired['reason'])
+        self.assertIn('landscape:tea: Mentions Kettlecloud', self.tea())
         self.write('brushes/kettle-login.md', '# Brush: kettle-login\n')
-        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: kettle-login\n')
+        self.assertIn('lost its rule', self.tea('Brushes: none', 'Brushes: kettle-login'))
         self.assertIn('lost its rule', self.action('brush-rules', document='brush:kettle-login')['reason'])
 
     def test_brush_rules_silent_without_a_rules_file_a_problem_or_the_switch(self):
-        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: none\n')
-        self.assertIsNone(self.action('brush-rules', document='landscape:tea'))  # no file means no rules
+        self.assertIsNone(self.tea())  # no file means no rules
         self.brushes()
         self.assertIsNone(self.action('brush-rules', document='portrait'))
-        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: kettle-login\n')
-        self.assertIsNone(self.action('brush-rules', document='landscape:tea'))
-        self.write('landscapes/tea.md', '# Tea\n\n- We use Kettlecloud.\n- Brushes: none\n')
+        self.assertIsNone(self.tea('Brushes: none', 'Brushes: kettle-login'))
         self.switch('brush-rules', False)
-        self.assertIsNone(self.action('brush-rules', document='landscape:tea'))
+        self.assertIsNone(self.tea('Triggers: tea, kettle\n', ''))
+
+    def test_brush_rules_report_each_problem_of_an_edited_landscape(self):
+        cases = (('Triggers: tea, kettle\n', '', 'No Triggers: line'),
+                 ('- Brushes: none\n', '', 'No Brushes line'),
+                 ('- Brushes: none\n', '## Brushes\n', 'No Brushes line'),
+                 ('Last updated: 2026-01-02\n', '', 'No Last updated: YYYY-MM-DD line'),
+                 ('Last updated: 2026-01-02', 'Last updated: 2026-01-01', '2026-01-01 is older than line 6 (2026-01-02)'),
+                 ('', '- STATE 2026-01-01 No kettle.\n', '2 STATE lines; keep only the current one (line 8)'))
+        for old, new, message in cases:
+            with self.subTest(message=message):
+                reason = self.tea(old, new)
+                self.assertIn('landscape:tea: ', reason)
+                self.assertIn(message, reason)
+                self.assertNotIn('brush-rules.json', reason)
+                self.assertIn('Fix them with a small exact edit.', reason)
+        self.brushes()  # with a rules file they are reported beside its rules
+        reason = self.tea('Triggers: tea, kettle\n', '')
+        self.assertIn('No Triggers: line', reason)
+        self.assertIn('Mentions Kettlecloud', reason)
+
+    def test_brush_rules_report_every_problem_of_one_page_at_once(self):
+        long = '- ' + 'y' * 700
+        self.write('landscapes/tea.md', f'# Tea\n\nLast updated: 2026-01-01\n- STATE 2026-01-02 a\n- STATE b\n{long}\n')
+        reason = self.action('brush-rules', document='landscape:tea', written=long)['reason']
+        for part in ('No Triggers', 'No Brushes', 'is older than', '2 STATE lines', '702 characters', 'small exact edit.'):
+            self.assertIn(part, reason)
+
+    def test_brush_rules_ignore_future_dates(self):
+        self.assertIsNone(self.tea('', '- The lease ends 2999-01-01.\n'))
+
+    def test_brush_rules_report_only_the_long_lines_the_edit_wrote(self):
+        old, new = '- ' + 'o' * 700, '- ' + 'n' * 650
+        both = f'{old}\n{new}\n'
+        self.assertIsNone(self.tea('', both))  # a host that does not send what was written
+        self.assertIsNone(self.tea('', both, written='- Brushes: none'))
+        reason = self.tea('', both, written=f'- Brushes: none\n{new}\n')
+        self.assertIn('652 characters; the limit is 600. Split it, one fact per line (line 9)', reason)
+        self.assertNotIn('702 characters', reason)
+        for unusable in (None, 7, [new]):
+            self.assertIsNone(self.tea('', both, written=unusable))
+
+    def test_brush_rules_blame_only_the_edited_landscape(self):
+        self.write('landscapes/old.md', '# Old\n')
+        self.assertIsNone(self.tea())
+        self.write('landscapes/INDEX.md', '# Index\n')  # a list of the pages, not a page
+        self.assertIsNone(self.action('brush-rules', document='landscape:INDEX'))
+        self.brushes()
+        self.assertIsNone(self.tea('Brushes: none', 'Brushes: kettle-login'))
+        self.assertIsNone(self.action('brush-rules', document='brush:kettle-login'))
 
     def test_repo_delete_blocks_every_owner_until_the_person_allows_one(self):
         for command in ('gh repo delete someone/project --yes', 'gh repo delete --yes',

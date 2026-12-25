@@ -8,6 +8,9 @@ one-state     at most one line per thread label (up to three capitalised words o
 line-length   no line over 600 characters. Fenced code is skipped.
 brush-rules   with brush-rules.json in the store: a landscape that mentions a rule's words names one of its
               brushes on its Brushes line, and those brushes keep the rule's marker.
+
+The shipped brush-rules hook runs the same rules on the page an edit changed, and one more:
+brushes       the landscape has a Brushes line.
 """
 import datetime
 import importlib.util
@@ -142,6 +145,21 @@ class Store:
             return _brush.parse_rules(json.loads(raw.decode('utf-8')), RULES_FILE), []
         except (ValueError, _brush.RulesError) as e:
             return [], [problem(None, 'brush-rules', str(e))]
+
+    def edited(self, document, written=None):
+        """Problems on the page an edit just changed. A long line counts only when it is in `written`, the lines
+        the edit wrote."""
+        text = self.text(document)
+        if text is None or document == 'landscape:INDEX':
+            return []
+        lines = text.splitlines()
+        wrote = set(written.splitlines()) if isinstance(written, str) else ()
+        found = [p for p in drift(document, text, datetime.date.today())
+                 if p['rule'] != 'line-length' or lines[p['line'] - 1] in wrote]
+        if not _brush.brushes_lines(text):
+            found.append(problem(document, 'brushes', 'No Brushes line. Add "- Brushes: " with its brush names, '
+                                                      'or none.'))
+        return found
 
     def check(self, documents, today=None):
         today = today or datetime.date.today()

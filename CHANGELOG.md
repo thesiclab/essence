@@ -8,6 +8,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 - The note after a terminal install of Essence for Hermes opens with "Essence is installed but not on yet" (#118).
 
+### Added
+
+- After an edit to a landscape, the shipped `brush-rules` hook also reports a missing `Triggers:` line, a missing Brushes line, a missing or old `Last updated:` date, two status lines for one thread, and lines over 600 characters that the edit wrote. It needs no `brush-rules.json` for these. The host names the written lines in the new optional fact `written` (#121).
+
 ## [3.14.0] - 2026-12-24
 
 ### Changed

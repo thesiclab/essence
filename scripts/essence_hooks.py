@@ -54,20 +54,27 @@ def _unfinished_work(said, facts, reply):
 
 
 def _brush_rules(facts, root):
-    # After an edit to a landscape or brush, the person's own brush-rules.json decides; no file means no rules.
+    # After an edit to a landscape, that page is checked. After an edit to a landscape or brush, so are the rules in
+    # the person's own brush-rules.json; no file means none.
     document = facts.get('document')
     if not isinstance(document, str) or document.split(':', 1)[0] not in ('landscape', 'brush'):
         return None
     import essence_landscapes as landscapes  # only here: it loads the brush-rules module
     st = landscapes.Store(root)
     rules, found = st.rules()
+    page = document.startswith('landscape:')
+    if page:
+        found += st.edited(document, facts.get('written'))
     if rules:
-        names = [document] if document.startswith('landscape:') else landscapes.content.ids(root, 'landscape')
-        for name in names:
+        for name in [document] if page else landscapes.content.ids(root, 'landscape'):
             text = st.text(name)
             if text is not None:
                 found += landscapes.brushes(name, text, rules, lambda b: st.text('brush:' + b))
-    return '; '.join(f"{p['documentId'] or 'brush-rules.json'}: {p['message']}" for p in found[:8]) or None
+    said = {}
+    for p in found[:8]:
+        where = f" (line {p['line']})" if 'line' in p else ''
+        said.setdefault(p['documentId'] or 'brush-rules.json', []).append(p['message'].rstrip('.') + where)
+    return '; '.join(f"{name}: {'; '.join(messages)}" for name, messages in said.items()) or None
 
 
 OWNERS_FILE = 'repo-delete.json'
@@ -186,8 +193,9 @@ SHIPPED = {
     'brush-rules': {
         'kind': 'action',
         'judge': _brush_rules,
-        'examples': ['A landscape mentions a platform but its Brushes line names none of that platform\'s brushes.'],
-        'reason': 'Your edit breaks the brush rules in brush-rules.json: {hit}. Fix it with a small exact edit.',
+        'examples': ['A landscape mentions a platform but its Brushes line names none of that platform\'s brushes.',
+                     'An edited landscape has no Triggers: line.'],
+        'reason': 'After your edit, the Essence files have these problems: {hit}. Fix them with a small exact edit.',
     },
     'repo-delete': {
         'kind': 'action',
