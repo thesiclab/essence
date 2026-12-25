@@ -1,8 +1,8 @@
-# Essence is installed
+# Essence is installed but not on yet
 
-Essence works once it is this agent's memory provider.
+If you just answered yes to using Essence as the memory provider, Hermes turns it on next and says so below. If not, Essence stays off until you turn it on.
 
-- **Turn it on:** `hermes memory setup essence`. Answering yes when Hermes asks to use Essence as the memory provider does the same.
+- **Turn it on:** `hermes memory setup essence`
 - **See whether it is on:** `hermes memory status`
 - **Then start a new session.**
 
