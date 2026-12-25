@@ -86,6 +86,26 @@ class NativeEssence(unittest.TestCase):
         self.assertIn("[landscape:orchard]", text)
         self.assertLessEqual(len(text.encode()), essence.SYNC_BUDGET)
 
+    def test_the_landscape_list_does_not_cut_the_identity(self):
+        home = self.root / "atlas"
+        home.mkdir()
+        plugin = essence.Essence({"companion_path": str(PLUGIN.parents[1])}, hosted=False)
+        plugin.initialize("same-session", hermes_home=home)
+        identity = "I am Atlas. " + "I keep the orchard books. " * 140 + "I end here."
+        self.set_identity(plugin, identity)
+        for _ in range(2):
+            self.tool(plugin, "essence_note", text="Counted the pear crates again. " * 60)
+        for n in range(20):
+            plugin.store.call("browse.create", kind="landscape", slug=f"bed-{n:02}",
+                              title=f"Bed {n:02} and everything that grows in it all year", triggers=[f"bed{n:02}"])
+        plugin.store.call("browse.create", kind="landscape", slug="orchard", title="Orchard", triggers=["pear"])
+        text = plugin.remember("s1", "pears", is_first_turn=True)
+        self.assertIn(identity, text)
+        self.assertIn("- landscape:bed-00: Landscape: Bed 00", text)
+        self.assertIn("[month:", text)
+        self.assertIn("[landscape:orchard]", text)
+        self.assertLessEqual(len(text.encode()), essence.SYNC_BUDGET)
+
     def test_a_landscape_match_alone_says_nothing_about_the_identity(self):
         plugin = self.agent("atlas")
         plugin.store.call("browse.create", kind="landscape", slug="orchard", title="Orchard", triggers=["pear"])

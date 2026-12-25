@@ -13,6 +13,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 - `context.select` can return a shortlist of up to six landscapes with one line about each, so a host can let a model choose the page (`landscapeShortlist: 1`). Essence itself never calls a model (#111).
 - At every session start and after every compaction the agent gets a list of its landscapes, one line per page with its ID and what it is about. Essence makes it from the files each time (`landscapeList: 1`, and the session-start hook). A landscape can say what it is about in an `About:` line right under `Triggers:`; without one the list shows its title (#109).
 
+### Fixed
+
+- In Hermes, the landscape list has its own room, so it cannot cut a long Identity. When the memory is full, the newest sketches get less room (#114).
+
 ## [3.13.0] - 2026-12-24
 
 ### Added
