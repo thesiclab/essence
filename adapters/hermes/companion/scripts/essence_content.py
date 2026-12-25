@@ -9,19 +9,22 @@ import secrets
 import stat
 
 import essence_cards as cards
+import essence_pages as pages
+import essence_ranking as ranking
 import essence_store as store
+from essence_pages import SLUG, TRIGGER_LINE
 from essence_platform import exchange
 from essence_proposal import image
 
 
 FOLDERS = {'portrait': None, 'landscape': 'landscapes', 'stroke': 'strokes', 'brush': 'brushes', 'month': 'sketchbook',
            'cards': 'cards', 'history': 'history'}
-SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
 LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000,
          'cards': 256_000, 'history': 4 * 1024 * 1024}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
-CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1, 'cards': 1}
+CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1, 'cards': 1,
+                'landscapeList': 1, 'landscapeShortlist': 1}
 # A landscape page up to this many characters is handed over whole; of a longer one, only the start.
 WHOLE_PAGE, PAGE_START, BEST_CARDS = 10_000, 3_072, 5
 
@@ -125,13 +128,6 @@ def portrait_section(portrait, index):
 INDEX_LINE = re.compile(r'^ {0,3}-[ \t]+(?:\*\*[^*\n]+\*\*[ \t]+\((?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md\)'
                         r'|[^`*\n]+?:[ \t]+`(?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md`)'
                         r'\.[ \t]+Triggers:[ \t]*(.*?)(?:\.[ \t]+Last updated:.*|\.?)$', re.I)
-# Metadata belongs in the header, before document prose. Never scan Markdown
-# bodies for authorization: a fenced, commented or quoted example is just text.
-# Up to eight plain header lines (Last updated:, a one-line intro) may come before Triggers:, as the hooks
-# write it, a > note included. A heading, list, fence or markup line ends the header.
-TRIGGER_LINE = re.compile(r'\A(?:[ \t]*\r?\n)*(?:#{1,2} [^<`\r\n]+\r?\n(?:[ \t]*\r?\n)*)?'
-                          r'(?:(?!Triggers:)[^\s#<`~*+|-][^<`\r\n]*\r?\n(?:[ \t]*\r?\n)*){0,8}'
-                          r'(Triggers:[ \t]*([^<`>\r\n]*))(?=\r?\n|\Z)')
 TERMS = 64
 
 
@@ -180,8 +176,8 @@ def info(root, identifier, fallback):
                 header = decoded(source.read(LIMIT[kind] + 1))
         else:
             header = os.read(fd, 8192).decode('utf-8', 'ignore')
-    if heading := re.search(r'^#{1,2} (.+)$', header, re.M):
-        item['title'] = heading[1].strip()[:160]
+    if heading := pages.title(header):
+        item['title'] = heading
     if kind == 'landscape':
         item['triggers'] = landscape_terms(header, leaf[:-3], fallback)
     return item
@@ -494,19 +490,55 @@ def all_cards(root):
     return {(i, n): card for i in ids(root, 'cards') for n, card in enumerate(cards.parse(decoded(read_bytes(root, i))))}
 
 
-def best_landscape(root, query):
-    """(id, bytes) of the one landscape whose triggers match best, or None."""
+def ranked(root, counts=None):
+    """({id: text}, their counted trigger words) of all landscapes."""
     fallback = old_index(decoded(read_bytes(root, 'portrait')))
-    pages = {i: read_bytes(root, i) for i in ids(root, 'landscape')}
-    found = cards.best(query, {(i,): landscape_terms(decoded(data), i[10:], fallback) for i, data in pages.items()}, 1)
-    return (found[0][0], pages[found[0][0]]) if found else None
+    texts = {i: decoded(read_bytes(root, i)) for i in ids(root, 'landscape')}
+    return texts, ranking.Pages(texts, {i: landscape_terms(text, i[10:], fallback) for i, text in texts.items()}, counts)
 
 
-def pick(root, query, budget):
-    """The best matching landscape page and the best few cards; nothing without a good match."""
-    at, items, omitted = cards.now(), [], []
-    if page := best_landscape(root, query):
-        text = decoded(page[1])
+def best_landscape(root, query):
+    """(id, text) of the one landscape the message is about, or None."""
+    texts, words = ranked(root)
+    best, _ = ranking.rank(words, query)
+    return (best, texts[best]) if best else None
+
+
+def shortlisted(root, query, a):
+    """(page, extra): like best_landscape, with the pages worth asking a model about and the counted words."""
+    texts, words = ranked(root, a.get('counts'))
+    best, few = ranking.rank(words, query, [(turn['role'], turn['text']) for turn in a.get('conversation', [])])
+    extra = {'shortlist': [{'id': i, 'about': pages.summary(texts[i], i[10:])} for i in few]}
+    if words.fresh and len((counts := words.counts).encode()) <= ranking.COUNTS_BYTES:
+        extra['counts'] = counts
+    return (best, texts[best]) if best else None, extra
+
+
+def landscape_list(root, room):
+    """Every landscape with its one-line description, made from the files each time."""
+    texts = {}
+    for i in ids(root, 'landscape'):
+        try:
+            texts[i[10:]] = read_bytes(root, i).decode('utf-8', 'replace')
+        except FileNotFoundError:
+            continue
+        except store.StoreError:
+            texts[i[10:]] = ''  # One unreadable page must not cost the session its Identity.
+    return pages.listing(texts, room)
+
+
+def pick(root, query, budget, a):
+    """The best matching landscape page, or the one the host chose, and the best few cards; nothing without a good
+    match."""
+    at, items, omitted, extra = cards.now(), [], [], {}
+    if 'landscape' in a:
+        page = a['landscape'], decoded(read_bytes(root, a['landscape']))
+    elif a.get('shortlist'):
+        page, extra = shortlisted(root, query, a)
+    else:
+        page = best_landscape(root, query)
+    if page:
+        text = page[1]
         data = cards.aged(text, at).encode()
         room = budget if len(text) <= WHOLE_PAGE else min(budget, PAGE_START)
         end = page_end(data, room)
@@ -523,7 +555,7 @@ def pick(root, query, budget):
         budget -= size
         chosen.setdefault(key[0], []).append(text)
     items += [{'id': i, 'text': '\n'.join(texts), 'omitted': False} for i, texts in chosen.items()]
-    return {'items': items, 'omittedIds': list(dict.fromkeys(i for i in omitted if i not in chosen))}
+    return {'items': items, 'omittedIds': list(dict.fromkeys(i for i in omitted if i not in chosen)), **extra}
 
 
 def cards_before(a):
@@ -546,6 +578,23 @@ def cards_before(a):
                           if card.before == moment] if moment else []}
 
 
+def check_ranking(a):
+    """The optional arguments of a message with cards: shortlist, conversation, counts and landscape."""
+    if a['event'] != 'input' or a.get('cards') is not True or type(a.get('shortlist', False)) is not bool:
+        invalid()
+    if 'landscape' in a and split_id(a['landscape'])[0] != 'landscape':
+        invalid()
+    if 'counts' in a:
+        text(a['counts'], ranking.COUNTS_BYTES)
+    conversation = a.get('conversation', [])
+    if not isinstance(conversation, list) or len(conversation) > 64:
+        invalid()
+    for turn in conversation:
+        if not isinstance(turn, dict) or turn.keys() != {'role', 'text'} or turn['role'] not in ('user', 'assistant'):
+            invalid()
+        text(turn['text'], 64000)
+
+
 def context_select(a):
     event = a['event']
     if event not in ('start', 'resume', 'switch', 'compact', 'input'):
@@ -555,19 +604,23 @@ def context_select(a):
         invalid()
     budget = integer(a.get('budgetBytes', 16384), 1, 65536)
     sketch_bytes = integer(a.get('sketchBytes', 0), 0, budget)
-    if sketch_bytes and event == 'input':
+    list_bytes = integer(a['listBytes'], 256, budget) if 'listBytes' in a else 0
+    if (sketch_bytes or list_bytes) and event == 'input':
         invalid()
-    query = text(a.get('query', ''), 64000, empty=True).casefold()
+    message = text(a.get('query', ''), 64000, empty=True)
+    query = message.casefold()
+    if a.keys() & {'shortlist', 'conversation', 'counts', 'landscape'}:
+        check_ranking(a)
     with_cards = a.get('cards', False)
     if type(with_cards) is not bool:
         invalid()
     with reading(a['path']) as root:
-        snapshots, selected = {}, []
+        snapshots, selected, extra = {}, [], {}
         if event == 'input':
             if not query:
                 return {'items': [], 'omittedIds': []}
             if with_cards:
-                return pick(root, query, budget)
+                return pick(root, message, budget, a)
             fallback = old_index(decoded(read_bytes(root, 'portrait')))
             for i in ids(root, 'landscape'):
                 # Use exactly the bytes whose trigger matched, even for a legacy
@@ -584,6 +637,9 @@ def context_select(a):
             portrait = read_bytes(root, 'portrait')
             snapshots['portrait'] = portrait_section(decoded(portrait), 0).encode()
             selected = ['portrait'] + ([action] if action else [])
+            if list_bytes:
+                extra['landscapeList'] = landscape_list(root, list_bytes)
+                budget -= len(extra['landscapeList'].encode())
             budget -= sketch_bytes
         items, omitted = [], []
         for n, i in enumerate(selected[:16]):
@@ -604,7 +660,7 @@ def context_select(a):
             budget -= end
         if sketch_bytes:
             items.extend(recent_sketches(root, sketch_bytes))
-        return {'items': items, 'omittedIds': omitted + selected[16:80]}
+        return {'items': items, 'omittedIds': omitted + selected[16:80], **extra}
 
 
 def recent_sketches(root, room):
@@ -689,5 +745,6 @@ REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.crea
             'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
             'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}, 'cards.before': {'path'}}
 OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query', 'section', 'ages'}, 'browse.create': {'triggers'},
-            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes', 'cards'},
+            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes', 'cards',
+                                                                       'listBytes', 'shortlist', 'conversation', 'counts', 'landscape'},
             'cards.before': {'before', 'command'}}
