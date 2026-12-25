@@ -4,8 +4,13 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- The landscape for a message is picked by a graded ranking. A name counts more than a phrase, a phrase more than a plain word, and an everyday word counts nothing. Words in a quote, link, path or paste count half, and each word counts by how much of its use is on that page. "Remember this" files a card with the same ranking (#111).
+
 ### Added
 
+- `context.select` can return a shortlist of up to six landscapes with one line about each, so a host can let a model choose the page (`landscapeShortlist: 1`). Essence itself never calls a model (#111).
 - At every session start and after every compaction the agent gets a list of its landscapes, one line per page with its ID and what it is about. Essence makes it from the files each time (`landscapeList: 1`, and the session-start hook). A landscape can say what it is about in an `About:` line right under `Triggers:`; without one the list shows its title (#109).
 
 ## [3.13.0] - 2026-12-24

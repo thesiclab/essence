@@ -3,6 +3,7 @@ import datetime
 import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import essence_cards as cards
 import essence_hooks as hooks
 import essence_learning as learning
+import essence_ranking as ranking
 
 NOW = datetime.datetime.now()
 AGO = (NOW - datetime.timedelta(days=9, minutes=5)).strftime('%Y-%m-%d %H:%M')
@@ -94,6 +96,44 @@ class Cards(unittest.TestCase):
         self.page('music', 'songs, server')
         self.assertEqual(self.pick('the server restarted'), {})
         self.assertEqual(self.pick('good morning'), {})
+
+    def test_a_named_page_beats_an_everyday_word(self):
+        self.page('orchard', 'PEAR-17, pick up the crates')
+        self.page('kitchen', 'things')  # Every page says that things are fine.
+        self.assertEqual(list(self.pick('how are things with PEAR-17?')), ['landscape:orchard'])
+        self.assertEqual(self.pick('how are things?'), {})
+
+    def test_a_message_that_fits_nothing_brings_no_page(self):
+        self.assertEqual(self.pick('nice weather today'), {})
+
+    def test_a_long_line_is_cut_into_parts_quickly_and_a_quoted_question_still_splits(self):
+        started = time.perf_counter()
+        ranking.parts(('me@host:' * 2000)[:16_000])
+        ranking.parts('is it done?' + ' ' * 8000 + 'maybe')
+        self.assertLess(time.perf_counter() - started, 1)
+        self.assertEqual([(kind, text.strip()) for kind, text in ranking.parts(
+            'Shall I prune the pear trees?  yes', ['Shall I prune the pear trees?'])],
+            [('quoted', 'Shall I prune the pear trees?'), ('typed', 'yes')])
+
+    def test_a_shortlist_comes_with_descriptions_and_the_host_can_choose_from_it(self):
+        self.page('orchard', 'pears\nAbout: The fruit trees and who prunes them.')
+        def select(query, **args):
+            return self.ok('context.select', event='input', query=query, budgetBytes=20_480, cards=True, **args)
+        talk = [dict(role='user', text='the router is down'), dict(role='assistant', text='The pears are ripe.')]
+        first = select('is it done?', shortlist=True, conversation=talk)
+        # The message names nothing itself, so the ranking alone shows no page.
+        self.assertEqual(first['items'], [])
+        self.assertEqual(first['shortlist'], [
+            dict(id='landscape:home-network', about='home-network'),
+            dict(id='landscape:orchard', about='The fruit trees and who prunes them.')])
+        again = select('is it done?', shortlist=True, conversation=talk, counts=first['counts'])
+        self.assertEqual(again, dict(items=[], omittedIds=[], shortlist=first['shortlist']))
+        self.page('orchard', 'plums')
+        changed = select('is it done?', shortlist=True, conversation=talk, counts=first['counts'])
+        self.assertEqual([p['id'] for p in changed['shortlist']], ['landscape:home-network'])
+        self.assertIn('counts', changed)
+        self.assertEqual([i['id'] for i in select('is it done?', landscape='landscape:orchard')['items']],
+                         ['landscape:orchard'])
 
     def test_a_word_line_finds_a_card_whose_text_says_it_differently(self):
         items = self.pick('what is the wifi for guests?')
