@@ -4,6 +4,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- The note after a terminal install of Essence for Hermes opens with "Essence is installed but not on yet" (#118).
+
 ## [3.14.0] - 2026-12-24
 
 ### Changed
