@@ -36,16 +36,18 @@ def description(text):
     return about[1] if about else title(text)
 
 
+def summary(text, slug):
+    """What the page is about on one line, clipped."""
+    about = ' '.join(description(text).split()) or slug
+    return about if len(about) <= ABOUT_CHARS else about[:ABOUT_CHARS - 1].rstrip() + '…'
+
+
 def listing(pages, room, rest='essence_read without an id lists them all'):
     """One line per landscape of {slug: text}, in at most `room` bytes; what does not fit is counted."""
     lines = []
     for slug in sorted(pages):
-        if slug == 'INDEX':
-            continue
-        about = ' '.join(description(pages[slug]).split()) or slug
-        if len(about) > ABOUT_CHARS:
-            about = about[:ABOUT_CHARS - 1].rstrip() + '…'
-        lines.append(f'- landscape:{slug}: {about}\n')
+        if slug != 'INDEX':
+            lines.append(f'- landscape:{slug}: {summary(pages[slug], slug)}\n')
     if not lines:
         return ''
     head = 'Your landscapes, one page per area of work:\n'

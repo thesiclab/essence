@@ -37,6 +37,7 @@
     "scripts/essence_cards.py",
     "scripts/essence_content.py",
     "scripts/essence_pages.py",
+    "scripts/essence_ranking.py",
     "scripts/essence_sketch.py",
     "scripts/essence_checks.py",
     "scripts/essence_facts.py",
