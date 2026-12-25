@@ -4,6 +4,7 @@ Invented example. Sara, Max and the class do not exist.
 
 Last updated: 2027-01-21 16:40
 Triggers: home economics, cooking lesson, sewing, class kitchen, recipe card
+About: The cooking and sewing class, its budget and the shared kitchen.
 
 ## What it is
 Max teaches a home economics class to two groups of fifteen students. The head of department approves the ingredient budget each term.

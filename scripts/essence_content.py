@@ -9,19 +9,21 @@ import secrets
 import stat
 
 import essence_cards as cards
+import essence_pages as pages
 import essence_store as store
+from essence_pages import SLUG, TRIGGER_LINE
 from essence_platform import exchange
 from essence_proposal import image
 
 
 FOLDERS = {'portrait': None, 'landscape': 'landscapes', 'stroke': 'strokes', 'brush': 'brushes', 'month': 'sketchbook',
            'cards': 'cards', 'history': 'history'}
-SLUG = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\Z')
 LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000,
          'cards': 256_000, 'history': 4 * 1024 * 1024}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
-CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1, 'cards': 1}
+CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1, 'cards': 1,
+                'landscapeList': 1}
 # A landscape page up to this many characters is handed over whole; of a longer one, only the start.
 WHOLE_PAGE, PAGE_START, BEST_CARDS = 10_000, 3_072, 5
 
@@ -125,13 +127,6 @@ def portrait_section(portrait, index):
 INDEX_LINE = re.compile(r'^ {0,3}-[ \t]+(?:\*\*[^*\n]+\*\*[ \t]+\((?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md\)'
                         r'|[^`*\n]+?:[ \t]+`(?:~/\.claude/essence/)?landscapes/([a-z0-9_-]+)\.md`)'
                         r'\.[ \t]+Triggers:[ \t]*(.*?)(?:\.[ \t]+Last updated:.*|\.?)$', re.I)
-# Metadata belongs in the header, before document prose. Never scan Markdown
-# bodies for authorization: a fenced, commented or quoted example is just text.
-# Up to eight plain header lines (Last updated:, a one-line intro) may come before Triggers:, as the hooks
-# write it, a > note included. A heading, list, fence or markup line ends the header.
-TRIGGER_LINE = re.compile(r'\A(?:[ \t]*\r?\n)*(?:#{1,2} [^<`\r\n]+\r?\n(?:[ \t]*\r?\n)*)?'
-                          r'(?:(?!Triggers:)[^\s#<`~*+|-][^<`\r\n]*\r?\n(?:[ \t]*\r?\n)*){0,8}'
-                          r'(Triggers:[ \t]*([^<`>\r\n]*))(?=\r?\n|\Z)')
 TERMS = 64
 
 
@@ -180,8 +175,8 @@ def info(root, identifier, fallback):
                 header = decoded(source.read(LIMIT[kind] + 1))
         else:
             header = os.read(fd, 8192).decode('utf-8', 'ignore')
-    if heading := re.search(r'^#{1,2} (.+)$', header, re.M):
-        item['title'] = heading[1].strip()[:160]
+    if heading := pages.title(header):
+        item['title'] = heading
     if kind == 'landscape':
         item['triggers'] = landscape_terms(header, leaf[:-3], fallback)
     return item
@@ -497,9 +492,22 @@ def all_cards(root):
 def best_landscape(root, query):
     """(id, bytes) of the one landscape whose triggers match best, or None."""
     fallback = old_index(decoded(read_bytes(root, 'portrait')))
-    pages = {i: read_bytes(root, i) for i in ids(root, 'landscape')}
-    found = cards.best(query, {(i,): landscape_terms(decoded(data), i[10:], fallback) for i, data in pages.items()}, 1)
-    return (found[0][0], pages[found[0][0]]) if found else None
+    texts = {i: read_bytes(root, i) for i in ids(root, 'landscape')}
+    found = cards.best(query, {(i,): landscape_terms(decoded(data), i[10:], fallback) for i, data in texts.items()}, 1)
+    return (found[0][0], texts[found[0][0]]) if found else None
+
+
+def landscape_list(root, room):
+    """Every landscape with its one-line description, made from the files each time."""
+    texts = {}
+    for i in ids(root, 'landscape'):
+        try:
+            texts[i[10:]] = read_bytes(root, i).decode('utf-8', 'replace')
+        except FileNotFoundError:
+            continue
+        except store.StoreError:
+            texts[i[10:]] = ''  # One unreadable page must not cost the session its Identity.
+    return pages.listing(texts, room)
 
 
 def pick(root, query, budget):
@@ -555,14 +563,15 @@ def context_select(a):
         invalid()
     budget = integer(a.get('budgetBytes', 16384), 1, 65536)
     sketch_bytes = integer(a.get('sketchBytes', 0), 0, budget)
-    if sketch_bytes and event == 'input':
+    list_bytes = integer(a['listBytes'], 256, budget) if 'listBytes' in a else 0
+    if (sketch_bytes or list_bytes) and event == 'input':
         invalid()
     query = text(a.get('query', ''), 64000, empty=True).casefold()
     with_cards = a.get('cards', False)
     if type(with_cards) is not bool:
         invalid()
     with reading(a['path']) as root:
-        snapshots, selected = {}, []
+        snapshots, selected, extra = {}, [], {}
         if event == 'input':
             if not query:
                 return {'items': [], 'omittedIds': []}
@@ -584,6 +593,9 @@ def context_select(a):
             portrait = read_bytes(root, 'portrait')
             snapshots['portrait'] = portrait_section(decoded(portrait), 0).encode()
             selected = ['portrait'] + ([action] if action else [])
+            if list_bytes:
+                extra['landscapeList'] = landscape_list(root, list_bytes)
+                budget -= len(extra['landscapeList'].encode())
             budget -= sketch_bytes
         items, omitted = [], []
         for n, i in enumerate(selected[:16]):
@@ -604,7 +616,7 @@ def context_select(a):
             budget -= end
         if sketch_bytes:
             items.extend(recent_sketches(root, sketch_bytes))
-        return {'items': items, 'omittedIds': omitted + selected[16:80]}
+        return {'items': items, 'omittedIds': omitted + selected[16:80], **extra}
 
 
 def recent_sketches(root, room):
@@ -689,5 +701,6 @@ REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.crea
             'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
             'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}, 'cards.before': {'path'}}
 OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query', 'section', 'ages'}, 'browse.create': {'triggers'},
-            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes', 'cards'},
+            'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes', 'cards',
+                                                                       'listBytes'},
             'cards.before': {'before', 'command'}}

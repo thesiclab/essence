@@ -8,7 +8,8 @@
 #
 # Install does five things, and is safe to run again (for example after a git pull):
 #   1. Checks the tools the hooks need.
-#   2. Copies the hook scripts and the two sketchbook commands (note, sketchbook-rotate) to ~/.claude/scripts/.
+#   2. Copies the hook scripts, the landscape list script (essence_pages.py) and the two sketchbook commands
+#      (note, sketchbook-rotate) to ~/.claude/scripts/.
 #      A script that is already there and differs is backed up first.
 #   3. Makes ~/.claude/essence/ (mode 700) with landscapes/, strokes/, brushes/ and sketchbook/, and starts the
 #      sketchbook (sketchbook/YYYY-MM.md and current.md) if there is none.
@@ -45,7 +46,7 @@ SETTINGS="$CLAUDE_HOME/settings.json"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 HOOK_FILES=(session-start-verify.sh essence-synthesize.sh essence-reduce.py essence-scan.py
             essence-nudge.py essence-now.sh essence-check.py essence-brush-rules.py essence-reread.py)
-TOOL_FILES=(note sketchbook-rotate)   # commands from scripts/, not hooks
+TOOL_FILES=(note sketchbook-rotate essence_pages.py)   # from scripts/: two commands, and the landscape list the start hook prints
 
 DRY=0; UNINSTALL=0; TZ_NAME=""; PERSON=""; AGENT=""; SCOPE=""; REREAD=""
 HARNESS=claude; BUNDLED=0

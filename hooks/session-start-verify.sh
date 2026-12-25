@@ -2,7 +2,7 @@
 # =============================================================================
 # Essence: SessionStart hook
 # =============================================================================
-# Runs at session start and after every compaction. Three jobs:
+# Runs at session start and after every compaction. Four jobs:
 #
 #   - Checks the portrait against its checksum file (portrait.md.sha256,
 #     written by essence-synthesize.sh). On a mismatch it prints a warning
@@ -12,6 +12,9 @@
 #
 #   - Tells the agent to read the whole portrait now, with exact Read
 #     ranges, because hook output is capped and a bare `cat` gets cut.
+#
+#   - Lists the landscapes, one line each, made from the files by
+#     essence_pages.py.
 #
 # It also prints two older notes: a drift-check notice (only if the flag
 # file from version 2 exists; version 3 never writes it) and a note when
@@ -116,6 +119,19 @@ cat <<EOF
 > Standing rule: read the ENTIRE portrait at every session start and after every compaction. Never skip, never sample.
 > Then tell ${PERSON} in one short line that the portrait is loaded. Sections 2-10 are how ${PERSON} wants you to work.
 EOF
+
+# --- The landscape list -------------------------------------------------------
+# Made from the files every time. Hook output over 10,000 characters is cut to a preview, so the list gets
+# what the identity and the notes leave, and says how many pages it left out.
+HERE="$(dirname -- "${BASH_SOURCE[0]}")"
+PAGES="$HERE/essence_pages.py"
+[ -f "$PAGES" ] || PAGES="$HERE/../scripts/essence_pages.py"
+if [ -f "$PAGES" ]; then
+  ROOM=$(( 6500 - $(awk '/^### 1\. IDENTITY/{p=1} /^### 2\./{p=0} p' "$PORTRAIT_FILE" | wc -c) ))
+  [ "$ROOM" -ge 256 ] || ROOM=256
+  LIST=$(python3 -I "$PAGES" "$ESSENCE_DIR" "$ROOM")
+  [ -n "$LIST" ] && printf '\n%s\n' "$LIST"
+fi
 
 # --- The sketchbook (docs/sketchbook.md) -------------------------------------
 # The running notes: what is happening now. Never read whole; the hook names the parts to read.

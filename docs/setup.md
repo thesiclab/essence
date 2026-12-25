@@ -120,8 +120,8 @@ Claude Code runs the hooks from `~/.claude/scripts/`. Nothing runs from the clon
 
 ```bash
 mkdir -p ~/.claude/scripts
-cp hooks/session-start-verify.sh hooks/essence-synthesize.sh hooks/essence-reduce.py hooks/essence-scan.py hooks/essence-nudge.py hooks/essence-now.sh hooks/essence-check.py hooks/essence-brush-rules.py ~/.claude/scripts/
-chmod 700 ~/.claude/scripts/session-start-verify.sh ~/.claude/scripts/essence-*
+cp hooks/session-start-verify.sh hooks/essence-synthesize.sh hooks/essence-reduce.py hooks/essence-scan.py hooks/essence-nudge.py hooks/essence-now.sh hooks/essence-check.py hooks/essence-brush-rules.py scripts/essence_pages.py ~/.claude/scripts/
+chmod 700 ~/.claude/scripts/session-start-verify.sh ~/.claude/scripts/essence-* ~/.claude/scripts/essence_pages.py
 ```
 
 You should see eight files, each with mode `-rwx------`:
@@ -133,7 +133,7 @@ ls -l ~/.claude/scripts/
 Undo:
 
 ```bash
-rm ~/.claude/scripts/session-start-verify.sh ~/.claude/scripts/essence-synthesize.sh ~/.claude/scripts/essence-reduce.py ~/.claude/scripts/essence-scan.py ~/.claude/scripts/essence-nudge.py ~/.claude/scripts/essence-now.sh ~/.claude/scripts/essence-check.py ~/.claude/scripts/essence-brush-rules.py
+rm ~/.claude/scripts/session-start-verify.sh ~/.claude/scripts/essence-synthesize.sh ~/.claude/scripts/essence-reduce.py ~/.claude/scripts/essence-scan.py ~/.claude/scripts/essence-nudge.py ~/.claude/scripts/essence-now.sh ~/.claude/scripts/essence-check.py ~/.claude/scripts/essence-brush-rules.py ~/.claude/scripts/essence_pages.py
 ```
 
 #### 3. Make the Essence folder
@@ -388,6 +388,7 @@ drwx------ ~/.claude/essence/sketchbook
 -rwx------ ~/.claude/scripts/essence-reduce.py
 -rwx------ ~/.claude/scripts/essence-scan.py
 -rwx------ ~/.claude/scripts/essence-synthesize.sh
+-rwx------ ~/.claude/scripts/essence_pages.py
 -rwx------ ~/.claude/scripts/note
 -rwx------ ~/.claude/scripts/session-start-verify.sh
 -rwx------ ~/.claude/scripts/sketchbook-rotate
@@ -401,7 +402,7 @@ Now run the session-start hook by hand. It is the same command Claude Code runs:
 echo '{"source":"startup"}' | bash ~/.claude/scripts/session-start-verify.sh
 ```
 
-You should see `## Essence Portrait`, a note that `portrait.md.sha256` does not exist yet, your section 1, and a block that starts with `READ YOUR ENTIRE PORTRAIT NOW` and gives Read ranges such as `offset=1 limit=101`, then a `Sketchbook` block that names the parts of it to read and the scope. The note about the checksum is expected until the first synthesis that changes the portrait.
+You should see `## Essence Portrait`, a note that `portrait.md.sha256` does not exist yet, your section 1, and a block that starts with `READ YOUR ENTIRE PORTRAIT NOW` and gives Read ranges such as `offset=1 limit=101`, then the list of your landscapes once you have any, then a `Sketchbook` block that names the parts of it to read and the scope. The note about the checksum is expected until the first synthesis that changes the portrait.
 
 #### 9. Optional: keep a local history
 
@@ -876,7 +877,7 @@ You should see a backup line for `settings.json`, `done:  wrote ~/.claude/settin
 4. Remove the scripts:
 
    ```bash
-   rm ~/.claude/scripts/session-start-verify.sh ~/.claude/scripts/essence-synthesize.sh ~/.claude/scripts/essence-reduce.py ~/.claude/scripts/essence-scan.py ~/.claude/scripts/essence-nudge.py ~/.claude/scripts/essence-now.sh ~/.claude/scripts/essence-check.py ~/.claude/scripts/essence-brush-rules.py ~/.claude/scripts/note ~/.claude/scripts/sketchbook-rotate
+   rm ~/.claude/scripts/session-start-verify.sh ~/.claude/scripts/essence-synthesize.sh ~/.claude/scripts/essence-reduce.py ~/.claude/scripts/essence-scan.py ~/.claude/scripts/essence-nudge.py ~/.claude/scripts/essence-now.sh ~/.claude/scripts/essence-check.py ~/.claude/scripts/essence-brush-rules.py ~/.claude/scripts/essence_pages.py ~/.claude/scripts/note ~/.claude/scripts/sketchbook-rotate
    rm -f ~/.claude/scripts/essence-reread.py
    ```
 

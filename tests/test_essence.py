@@ -408,6 +408,15 @@ class SynthesizeTest(unittest.TestCase):
         self.assertIn(f"{cap * 9 // 10} bytes (90% of the cap)", below_cap)
         self.assertIn(f"At {cap} bytes (ESSENCE_PORTRAIT_MAX)", below_cap)
 
+    def test_session_start_lists_the_landscapes(self):
+        folder = os.path.join(self.dir, "landscapes")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "orchard.md"), "w") as f:
+            f.write("# Orchard\n\nTriggers: pear\nAbout: The fruit trees.\n\n## Now\n")
+        out = subprocess.run(["bash", os.path.join(HOOKS, "session-start-verify.sh")], env=self.env,
+                             capture_output=True, text=True).stdout
+        self.assertIn("- landscape:orchard: The fruit trees.\n", out)
+
     def test_strokes_are_never_edited(self):
         sd = os.path.join(self.dir, "strokes"); os.makedirs(sd)
         for name, body in (("order.md", "# Stroke: order\n"), ("gone.md", "# Stroke: gone\n")):
