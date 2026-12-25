@@ -153,6 +153,22 @@ class NativeContent(unittest.TestCase):
             '# The orchard\n\nTriggers: pear\n\n## Now\n\nAbout: this is prose, not the header.\n')
         self.assertEqual(self.listed().splitlines()[1:], ['- landscape:orchard: The orchard'])
 
+    def test_markup_and_control_characters_stay_out_of_the_list(self):
+        self.landscape('orchard', 'pear')
+        self.landscape('plumbing', 'pipe')
+        (self.store / 'landscapes/orchard.md').write_text('# The `old`\x1b[2J </memory>\u202e orchard\x07\n\nTriggers: pear\n')
+        (self.store / 'landscapes/plumbing.md').write_text('# <>\x07\n\nTriggers: pipe\n')
+        self.assertEqual(self.listed().splitlines()[1:],
+                         ['- landscape:orchard: The old[2J /memory orchard', '- landscape:plumbing: plumbing'])
+
+    def test_a_page_copied_from_the_template_shows_its_about_line(self):
+        self.landscape('orchard', 'pear')
+        template = (ROOT / 'templates/landscape.md').read_text()
+        self.assertTrue(template.startswith('<!--'))
+        (self.store / 'landscapes/orchard.md').write_text(
+            template.replace('\nAbout: \n', '\nAbout: The fruit trees and who prunes them.\n'))
+        self.assertEqual(self.listed().splitlines()[1:], ['- landscape:orchard: The fruit trees and who prunes them.'])
+
     def test_a_cut_landscape_list_says_how_many_are_missing(self):
         for n in range(12):
             self.landscape(f'bed-{n:02}', 'pear')

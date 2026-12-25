@@ -31,14 +31,17 @@ def title(text):
 
 def description(text):
     """The page's About: line, else its title."""
+    # A page copied from the template starts with the template's comment.
+    text = re.sub(r'\A\s*<!--.*?-->\s*', '', text, count=1, flags=re.S)
     triggers = TRIGGER_LINE.match(text)
     about = triggers and ABOUT_LINE.match(text, triggers.end())
     return about[1] if about else title(text)
 
 
 def summary(text, slug):
-    """What the page is about on one line, clipped."""
-    about = ' '.join(description(text).split()) or slug
+    """What the page is about on one clean line, clipped: no markup or control characters reach the session."""
+    line = ' '.join(description(text).split())
+    about = ' '.join(''.join(c for c in line if c.isprintable() and c not in '<>`').split()) or slug
     return about if len(about) <= ABOUT_CHARS else about[:ABOUT_CHARS - 1].rstrip() + '…'
 
 
