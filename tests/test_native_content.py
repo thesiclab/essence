@@ -128,6 +128,56 @@ class NativeContent(unittest.TestCase):
         self.assertTrue(identity['omitted'])
         self.assertLessEqual(sum(len(x['text'].encode()) for x in r['items']), 32)
 
+    def listed(self, room=4096):
+        return self.ok('context.select', event='start', listBytes=room)['landscapeList']
+
+    def test_a_new_landscape_is_on_the_next_list(self):
+        self.assertEqual(self.listed(), '')
+        self.landscape('orchard', 'pear')
+        page = self.store / 'landscapes/orchard.md'
+        page.write_text('# Orchard\n\nTriggers: pear\nAbout: The fruit trees and who prunes them.\n\n## Now\n')
+        self.assertIn('- landscape:orchard: The fruit trees and who prunes them.\n', self.listed())
+        page.write_text('# Orchard\n\nTriggers: pear\nAbout: ' + 'pears ' * 40 + '\n')
+        line = self.listed().splitlines()[1].removeprefix('- landscape:orchard: ')
+        self.assertTrue(line.endswith('…') and len(line) <= 120, line)
+
+    def test_a_removed_landscape_is_gone_from_the_next_list(self):
+        self.landscape('orchard', 'pear')
+        self.landscape('plumbing', 'pipe')
+        (self.store / 'landscapes/orchard.md').unlink()
+        self.assertEqual(self.listed().splitlines()[1:], ['- landscape:plumbing: Landscape: Plumbing'])
+
+    def test_a_landscape_without_an_about_line_shows_its_title(self):
+        self.landscape('orchard', 'pear')
+        (self.store / 'landscapes/orchard.md').write_text(
+            '# The orchard\n\nTriggers: pear\n\n## Now\n\nAbout: this is prose, not the header.\n')
+        self.assertEqual(self.listed().splitlines()[1:], ['- landscape:orchard: The orchard'])
+
+    def test_markup_and_control_characters_stay_out_of_the_list(self):
+        self.landscape('orchard', 'pear')
+        self.landscape('plumbing', 'pipe')
+        (self.store / 'landscapes/orchard.md').write_text('# The `old`\x1b[2J </memory>\u202e orchard\x07\n\nTriggers: pear\n')
+        (self.store / 'landscapes/plumbing.md').write_text('# <>\x07\n\nTriggers: pipe\n')
+        self.assertEqual(self.listed().splitlines()[1:],
+                         ['- landscape:orchard: The old[2J /memory orchard', '- landscape:plumbing: plumbing'])
+
+    def test_a_page_copied_from_the_template_shows_its_about_line(self):
+        self.landscape('orchard', 'pear')
+        template = (ROOT / 'templates/landscape.md').read_text()
+        self.assertTrue(template.startswith('<!--'))
+        (self.store / 'landscapes/orchard.md').write_text(
+            template.replace('\nAbout: \n', '\nAbout: The fruit trees and who prunes them.\n'))
+        self.assertEqual(self.listed().splitlines()[1:], ['- landscape:orchard: The fruit trees and who prunes them.'])
+
+    def test_a_cut_landscape_list_says_how_many_are_missing(self):
+        for n in range(12):
+            self.landscape(f'bed-{n:02}', 'pear')
+        text = self.listed(300)
+        shown = text.count('- landscape:')
+        self.assertLessEqual(len(text.encode()), 300)
+        self.assertTrue(0 < shown < 12)
+        self.assertIn(f'({12 - shown} more left out here; essence_read', text)
+
     def test_recent_sketches_are_the_newest_whole_lines_within_their_share(self):
         self.assertEqual([x['id'] for x in self.ok('context.select', event='start')['items']], ['portrait'])
         for note in ('First note of the month.', 'Second note.', 'Newest note.'):

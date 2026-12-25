@@ -13,6 +13,8 @@ SYNC_BUDGET = 9_500
 CORE_BUDGET = 4_096
 SKETCH_BUDGET = 2_048
 LEARNED_BUDGET = 1_024
+# Part of CORE_BUDGET; what the landscape list does not use stays with the Identity.
+LIST_BUDGET = 1_024
 # The words above the memory and the document labels.
 HEADER_BUDGET = 1_792
 MATCH_BUDGET = 1_820
@@ -62,6 +64,7 @@ class Store:
         self._entry = Path(companion) / "scripts" / "essence-protocol.py"
         self._scope = scope
         self._ready = False
+        self._lists = False
         # Companion locks are nonblocking. Serialize our own local calls, never a model request.
         self._lock = RLock()
 
@@ -75,6 +78,7 @@ class Store:
         engine = self._request("describe")
         if engine.get("packageVersion") != VERSION or engine.get("protocol", {}).get("major") != 1:
             raise EssenceError(f"Install the Essence {VERSION} companion package.")
+        self._lists = engine.get("capabilities", {}).get("landscapeList") == 1
         inventory = self._request("store.inspect", path=self.path)
         if inventory["kind"] == "missing":
             self._request("store.create", path=self.path, scope=self._scope)
@@ -134,7 +138,15 @@ class Store:
             return self.call("browse.edit", id="portrait", baseHash=revision, text=updated)
 
     def select(self, event, budget, **args):
-        return self.call("context.select", event=event, budgetBytes=budget, **args)["items"]
+        with self._lock:
+            if not self._ready:
+                self._initialize()
+        if event != "input" and self._lists:
+            args["listBytes"] = LIST_BUDGET
+        result = self.call("context.select", event=event, budgetBytes=budget, **args)
+        if text := result.get("landscapeList"):
+            result["items"].append({"id": "landscapes", "text": text})
+        return result["items"]
 
     def learned(self):
         """The newest lines of the sections learning writes, so the next session sees what was learned."""

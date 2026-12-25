@@ -38,6 +38,8 @@ With `synthesis: 1`, the companion can [prepare and validate proposals](contract
 
 With `synthesis: 2`, a request that sends `schemaVersion: 2` keeps landscapes current too, the way the hooks synthesis does ([grammar 2](contracts/v1/synthesis.json)). The host picks the targets: portrait sections 2 to 11, up to six landscapes, and permission for one new landscape. The model sees each target's whole text and answers with edits: append a line, replace an exact text that occurs once, or create a landscape. A new landscape needs the house shape (title, `Last updated:`, `Triggers:`, first heading `## Now`) and one new line in section 11 that names it. Section 1, the headings, strokes and brushes never change. Added lines are scanned for secrets, planted instructions, hidden text and web addresses whose host appears in no store document. A failed guard refuses the whole run with a fixed reason. A replace whose old text is missing or repeated is skipped alone. The model's notes for other places go to `synthesis-inbox.md` in the store, never anywhere else. Requests without `schemaVersion` keep grammar 1 unchanged.
 
+With `landscapeList: 1`, `context.select` with any event but `input` takes `listBytes` (256 or more, a part of `budgetBytes`) and returns `landscapeList`: the text of the [landscape list](#the-landscapes), ready to show. The host shows it as it is. It is empty when the store has no landscapes.
+
 With `cards: 1`, cards and history are part of the store. `browse.read` opens `cards:<name>` and `history:<name>`, and `browse.search` finds them. `context.select` with `event: input` and `cards: true` returns the one landscape that matches the message best, whole, and at most five cards. It compares whole words with `Triggers:` and `Words:`, without a model. A word that several landscapes share counts less. Without a good match it returns nothing. Of a page over 10,000 characters it returns the start. `browse.read` with `ages: true` adds the age to each dated line, such as "written 9 days ago"; `context.select` with `cards: true` does the same. `cards.before` returns the cards for a moment, or for a shell `command` that merges a pull request.
 
 A proposal request with `cards: true` files each lesson as a card. The model compares it with the existing cards of the landscape. The same lesson raises `Count:`. A contradiction replaces the card and moves the old one to history. If it is unclear whether the person meant a standing rule, nothing changes and the reply lists it under `ask`, so the agent can ask the person. Essence writes the dates. `actionLandscape` names the landscape for lessons about how the agent acts. "Remember this" becomes a card too; what matches no landscape comes back under `unsaved`.
@@ -83,7 +85,7 @@ A few hooks keep the files loaded and current. Each hook is a script that Claude
 
 | Script | Event | What it does |
 | --- | --- | --- |
-| `hooks/session-start-verify.sh` | SessionStart | Checks the checksum, prints section 1, tells the agent to read the whole portrait. |
+| `hooks/session-start-verify.sh` | SessionStart | Checks the checksum, prints section 1, tells the agent to read the whole portrait, lists the landscapes. |
 | `hooks/essence-synthesize.sh` | PreCompact, SessionEnd | Updates the portrait and the landscapes from the transcript. |
 | `hooks/essence-nudge.py` | UserPromptSubmit | Reminds the agent to update landscapes and the sketchbook when the transcript has grown long. |
 | `hooks/essence-now.sh` | UserPromptSubmit | Prints the current time, and how long since the last message and since the session began. |
@@ -114,7 +116,7 @@ The portrait has eleven sections, in this order:
 
 ### The landscapes
 
-A landscape is one short page: about 5,000 characters, never over 10,000. It has a `Last updated:` line, a `Triggers:` line and six parts:
+A landscape is one short page: about 5,000 characters, never over 10,000. It has a `Last updated:` line, a `Triggers:` line, an optional `About:` line and six parts:
 
 1. What it is
 2. Now
@@ -123,7 +125,19 @@ A landscape is one short page: about 5,000 characters, never over 10,000. It has
 5. Brushes
 6. Cards
 
-`Triggers:` holds the words that bring the page into a chat. Each line of Now starts with its date and time. Cards lists the titles of the small cards in `cards/<name>.md`. A card holds one lesson, decision or detail:
+```
+# Landscape: home-economics-class
+
+Last updated: 2027-01-21 16:40
+Triggers: home economics, cooking lesson, sewing, class kitchen, recipe card
+About: The cooking and sewing class, its budget and the shared kitchen.
+```
+
+`Triggers:` holds the words that bring the page into a chat. `About:` says in one line what the page is about. It stands right under `Triggers:`, as plain text without `<`, `>` or backticks. A page without it goes by its title.
+
+At every session start and after every compaction the agent gets a list of its landscapes, one line per page: the ID and the `About:` line, clipped at 120 characters. Essence makes the list from the files each time, so a new page is on it and a removed page is gone. Nothing is kept by hand. When the list has to be cut for size, its last line says how many pages were left out and where to find them all.
+
+Each line of Now starts with its date and time. Cards lists the titles of the small cards in `cards/<name>.md`. A card holds one lesson, decision or detail:
 
 ```
 ## Guest access
@@ -236,11 +250,12 @@ The portrait gives the agent back its character after a compaction. The sketchbo
 
 ## How a session starts
 
-The SessionStart hook (`hooks/session-start-verify.sh`) runs at startup and after every compaction. It does three things:
+The SessionStart hook (`hooks/session-start-verify.sh`) runs at startup and after every compaction. It does four things:
 
 1. It checks the portrait against its checksum file (`portrait.md.sha256`). On a mismatch it prints a warning above everything else.
 2. It prints the identity section.
 3. It tells the agent to read the whole portrait now, with exact Read ranges.
+4. It lists the landscapes, one line each.
 
 Hook output is capped, so a plain `cat` of the portrait gets cut. The hook prints only section 1 and gives the agent the Read calls for the rest.
 
@@ -324,7 +339,7 @@ You need Linux, bash, Python 3, `jq`, `shasum`, `sha256sum`, GNU `stat`, and the
 
    ```bash
    mkdir -p ~/.claude/scripts ~/.claude/essence/landscapes ~/.claude/essence/strokes ~/.claude/essence/brushes
-   cp hooks/session-start-verify.sh hooks/essence-synthesize.sh hooks/essence-reduce.py hooks/essence-nudge.py hooks/essence-check.py hooks/essence-scan.py hooks/essence-now.sh hooks/essence-brush-rules.py ~/.claude/scripts/
+   cp hooks/session-start-verify.sh hooks/essence-synthesize.sh hooks/essence-reduce.py hooks/essence-nudge.py hooks/essence-check.py hooks/essence-scan.py hooks/essence-now.sh hooks/essence-brush-rules.py scripts/essence_pages.py ~/.claude/scripts/
    chmod 700 ~/.claude/scripts/session-start-verify.sh ~/.claude/scripts/essence-synthesize.sh ~/.claude/scripts/essence-reduce.py ~/.claude/scripts/essence-nudge.py ~/.claude/scripts/essence-now.sh
    ```
 

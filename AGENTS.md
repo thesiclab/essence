@@ -21,6 +21,7 @@ Essence gives a Claude Code agent a memory of who it is and how to work with its
 - `scripts/note`: appends one clock-stamped sketch to `sketchbook/current.md` under the sketchbook lock (`ESSENCE_TZ`).
 - `scripts/sketchbook-rotate`: starts a new month when the month changed (open items page carried, `current.md` moved, old month untouched), `--init`, `--early`, `--dry-run`, `--compat-link-glob`; the 400 KB size mark. Python standard library.
 - `scripts/essence_cards.py`: the card format, dates and ages, the word matching and the history file. Pure text code; the content, proposal and change scripts read and write the files.
+- `scripts/essence_pages.py`: the only parser of a landscape's header (`Triggers:`, `About:`, title) and the landscape list. The native companion imports it; `hooks/session-start-verify.sh` runs it as a command, so it imports no other module of ours.
 - `docs/sketchbook.md`: what the sketchbook is, the format, the rules, rotation, setup, the timer and undo. `templates/sketchbook-month.md`: an empty month. `examples/sketchbook-example.md`: an invented month (Sara, Max, the class).
 - `tests/test_sketchbook.py`: offline tests for the rotation, `note`, the hook lines, the installer and the impersonal check over the sketchbook files.
 - `docs/setup.md`: the setup guide for a first-time user. Follow it in a clean home folder after a change to the install.
