@@ -12,8 +12,8 @@ from agent.memory_provider import MemoryProvider
 from .learning import (Receipt, active_model_route, decide, explicit_text, extract_turn, save_explicit, synthesize,
                        used_memory_tool)
 from .provenance import learned, sources
-from .store import (CORE_BUDGET, HEADER_BUDGET, KINDS, MATCH_BUDGET, SYNC_BUDGET, EssenceError, Store, projection,
-                    text_only, utf8_prefix)
+from .store import (CORE_BUDGET, HEADER_BUDGET, KINDS, MATCH_BUDGET, MATCH_LEAST, SKETCH_BUDGET, SYNC_BUDGET,
+                    EssenceError, Store, projection, text_only, utf8_prefix)
 
 log = logging.getLogger(__name__)
 _TOOLS = {
@@ -111,7 +111,8 @@ class Essence(MemoryProvider):
                 # Context selection carries only Identity; add the newest learned lines.
                 if learned := self.store.learned():
                     items.append(learned)
-                if sketches := self.store.recent_sketches():
+                room = SYNC_BUDGET - HEADER_BUDGET - MATCH_LEAST - sum(len(item["text"].encode()) for item in items)
+                if sketches := self.store.recent_sketches(min(SKETCH_BUDGET, room)):
                     items.append(sketches)
             if query:
                 room = SYNC_BUDGET - HEADER_BUDGET - sum(len(item["text"].encode()) for item in items)

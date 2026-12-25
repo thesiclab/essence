@@ -13,11 +13,13 @@ SYNC_BUDGET = 9_500
 CORE_BUDGET = 4_096
 SKETCH_BUDGET = 2_048
 LEARNED_BUDGET = 1_024
-# Part of CORE_BUDGET; what the landscape list does not use stays with the Identity.
+# On top of CORE_BUDGET, so the landscape list never cuts the Identity.
 LIST_BUDGET = 1_024
 # The words above the memory and the document labels.
 HEADER_BUDGET = 1_792
 MATCH_BUDGET = 1_820
+# The sketches leave at least this much for a matching landscape.
+MATCH_LEAST = 512
 # Portrait sections automatic learning appends to: communication, active context, lessons.
 LEARNED_SECTIONS = ("2", "4", "5")
 SECTION = re.compile(r"(?m)^### (\d+)\.[^\n]*\n")
@@ -143,6 +145,7 @@ class Store:
                 self._initialize()
         if event != "input" and self._lists:
             args["listBytes"] = LIST_BUDGET
+            budget += LIST_BUDGET
         result = self.call("context.select", event=event, budgetBytes=budget, **args)
         if text := result.get("landscapeList"):
             result["items"].append({"id": "landscapes", "text": text})
@@ -169,7 +172,7 @@ class Store:
                     blocks.append(head[0].strip() + "\n" + tail.decode("utf-8", "ignore").strip())
         return {"id": "portrait", "text": "\n\n".join(blocks), "omitted": True} if blocks else None
 
-    def recent_sketches(self):
+    def recent_sketches(self, room):
         cursor, latest = 0, None
         while cursor is not None:
             page = self.list("month", cursor)
@@ -182,7 +185,7 @@ class Store:
         while cursor is not None:
             page = self.read(latest, cursor)
             data = tail + page["text"].encode()
-            start = max(0, len(data) - SKETCH_BUDGET)
+            start = max(0, len(data) - room)
             if start:
                 started_midline = data[start - 1] != 10
             tail = data[start:]
