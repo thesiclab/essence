@@ -27,7 +27,7 @@ OUTPUT = re.compile(r'^\S+@\S+:\S*[#$]|^\s*[│├└┌╭╰┃✓✗✔]|^\s*
 FENCE = re.compile(r'\s*(?:```|~~~)')
 # A paste a host attached, such as Trailcam's.
 ATTACHED = re.compile(r'<ATT\b[^>]*>(.*?)</ATT>', re.S)
-ANSWER = re.compile(r'(?<=[:?.\s])\s*(yes|yep|yeah|no|nope|ok|okay|done|go|go ahead|approved?|merged)[\s.!,]*$', re.I)
+ANSWER = re.compile(r'(?<=[:?.\s])(yes|yep|yeah|no|nope|ok|okay|done|go|go ahead|approved?|merged)[\s.!,]*$', re.I)
 # Under this heading a reply lists every open question at once; it does not say what the reply is about.
 OPEN_QUESTIONS = 'Still waiting on you'
 
@@ -111,7 +111,7 @@ def parts(text, replies=()):
         if FENCE.match(line):
             fenced = not fenced
             continue
-        output = bool(line.strip()) and (output or bool(OUTPUT.search(line)))
+        output = bool(line.strip()) and (output or bool(OUTPUT.search(line[:500])))
         if fenced or output:
             out.append(('pasted', line))
             continue
