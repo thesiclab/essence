@@ -4,6 +4,8 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [3.14.0] - 2026-12-24
+
 ### Changed
 
 - The landscape for a message is picked by a graded ranking. A name counts more than a phrase, a phrase more than a plain word, and an everyday word counts nothing. Words in a quote, link, path or paste count half, and each word counts by how much of its use is on that page. "Remember this" files a card with the same ranking (#111).
