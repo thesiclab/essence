@@ -24,6 +24,13 @@ const written = updated
     <button type="button" class="copy" data-copy="install-line" hidden {...track('install-copy')}>copy</button>
     <span class="copy-status" role="status" aria-live="polite"></span>
   </p>
+  <p class="beta">
+    <strong>Beta software.</strong> Bugs or unexpected behavior may interrupt work or cause data loss.
+    Test in an isolated environment, keep backups, and don’t rely on it for critical workloads.
+    Provided “as is” under the included open-source <a href={license.url}>license</a>.
+    This notice does not change your license rights or rights that cannot be waived by law.
+    <a href={`${repoUrl}#beta-software`}>Full notice</a>
+  </p>
 </div>
 
 <script is:inline>

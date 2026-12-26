@@ -55,7 +55,9 @@ class CompanionTest(unittest.TestCase):
         self.assertTrue((self.pkg / 'LICENSE').is_file())
 
     def test_clean_install_and_upgrade_keep_user_changes(self):
-        self.install('--dry-run')
+        dry = self.install('--dry-run')
+        self.assertIn('Beta software.', dry.stderr)
+        self.assertNotIn('Beta software.', dry.stdout)
         self.assertFalse(self.root.exists())
         self.install()
         state = self.root / 'essence'

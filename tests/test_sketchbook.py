@@ -322,6 +322,21 @@ class HookTest(Base):
 
 
 class InstallTest(unittest.TestCase):
+    def test_install_prints_the_beta_notice_before_any_change_and_only_on_stderr(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(os.environ, HOME=home)
+            env.pop("CLAUDE_CONFIG_DIR", None)
+            run = lambda *a, err: subprocess.run(["bash", os.path.join(ROOT, "install.sh"), *a], env=env,
+                                                 stdout=subprocess.PIPE, stderr=err, text=True)
+            merged = run(err=subprocess.STDOUT)
+            self.assertEqual(merged.returncode, 0, merged.stdout)
+            self.assertLess(merged.stdout.index("Beta software."), merged.stdout.index("done:"))
+            self.assertIn("https://github.com/thesiclab/essence#beta-software", merged.stdout)
+            again = run(err=subprocess.PIPE)
+            self.assertNotIn("Beta software.", again.stdout)
+            self.assertEqual(again.stderr.count("Beta software."), 1)
+            self.assertNotIn("Beta software.", run("--uninstall", err=subprocess.PIPE).stderr)
+
     def test_install_starts_the_sketchbook_and_sets_the_scope(self):
         with tempfile.TemporaryDirectory() as home:
             env = dict(os.environ, HOME=home)

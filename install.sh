@@ -66,9 +66,21 @@ while [ $# -gt 0 ]; do
     *) echo "install.sh: unknown argument $1" >&2; usage;;
   esac
 done
+beta_notice() {   # on stderr, so stdout stays the same for scripts that read it
+  cat >&2 <<'EOF'
+Beta software. Bugs or unexpected behavior may interrupt work or cause data
+loss. Test in an isolated environment, keep backups, and don’t rely on it for
+critical workloads. Provided “as is” under the included open-source license.
+This notice does not change your license rights or rights that cannot be waived
+by law.
+License: https://github.com/thesiclab/essence/blob/main/LICENSE
+Full notice: https://github.com/thesiclab/essence#beta-software
+EOF
+}
 if [[ "$HARNESS" == trailcam || "$BUNDLED" == 1 ]]; then
   [[ "$HARNESS" == trailcam && "$BUNDLED" == 1 && "$UNINSTALL" == 0 ]] || usage
   if [[ "${TRAILCAM_NO_ESSENCE:-}" == 1 ]]; then echo "Essence disabled; nothing changed."; exit 0; fi
+  beta_notice
   exec python3 -I "$REPO/scripts/install-bundled.py" "${PI_CONFIG_DIR:-$HOME/.trailcam}" \
     "$DRY" "$TZ_NAME" "$PERSON" "$AGENT" "$SCOPE" "$REREAD" "${HOOK_FILES[@]/#/hooks/}" "${TOOL_FILES[@]/#/scripts/}"
 fi
@@ -159,6 +171,8 @@ if [ "$UNINSTALL" = 1 ]; then
   echo "kept:  $(t "$ESSENCE") (your portrait and the other Essence files). Remove it by hand only if you want it gone."
   exit 0
 fi
+
+beta_notice
 
 # --- 2. scripts ----------------------------------------------------------------------------------
 [ -d "$SCRIPTS" ] || { run mkdir -p "$SCRIPTS"; say "made $(t "$SCRIPTS")"; }
