@@ -4,6 +4,8 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-26
+
 ### Removed
 
 - **Breaking:** Essence ships only the hook about Essence itself, `brush-rules`. The hooks `restart-claim`, `spawn-guard`, `unfinished-work` and `repo-delete` are gone, and the store's `repo-delete.json` is no longer read (#129).
