@@ -426,16 +426,11 @@ except c.store.StoreError as error: print(error.code)
         self.ok('browse.edit', id=row['id'], baseHash=page['baseHash'], text=big)
         self.assertEqual([x['id'] for x in self.ok('browse.list', kind='landscape')['items']], [row['id']])
 
-    def test_portrait_save_refuses_unsupported_shape_and_readonly_digest_before_mutating(self):
+    def test_portrait_save_refuses_unsupported_shape_before_mutating(self):
         page = self.ok('browse.read', id='portrait')
         bad = self.request('browse.edit', id='portrait', baseHash=page['baseHash'],
                            text=page['text'].replace('### 1. IDENTITY', '### 1. PRIVATE'))
         self.assertEqual(bad['error']['code'], 'invalid_request')
-        stamp = self.store / 'portrait.md.sha256'
-        stamp.write_text(hashlib.sha256(page['text'].encode()).hexdigest() + '  portrait.md\n')
-        stamp.chmod(0o400)
-        refused = self.request('browse.edit', id='portrait', baseHash=page['baseHash'], text=page['text'] + '\n')
-        self.assertFalse(refused['ok'])
         self.assertEqual(self.ok('browse.read', id='portrait')['baseHash'], page['baseHash'])
 
     def test_read_and_edit_never_follow_a_store_document_symlink(self):
@@ -447,11 +442,11 @@ except c.store.StoreError as error: print(error.code)
         self.assertNotIn('Private data', str(r))
         self.assertEqual(self.request('browse.read', id='landscape:../../elsewhere')['error']['code'], 'invalid_request')
 
-    def test_manual_portrait_edit_commits_digest_and_does_not_fabricate_a_proposal(self):
+    def test_manual_portrait_edit_writes_no_checksum_file_and_does_not_fabricate_a_proposal(self):
         page = self.ok('browse.read', id='portrait')
         new = page['text'].replace('### 1. IDENTITY\n', '### 1. IDENTITY\n\nI am Juniper.\n')
         row = self.ok('browse.edit', id='portrait', baseHash=page['baseHash'], text=new)
-        self.assertEqual((self.store / 'portrait.md.sha256').read_text(), hashlib.sha256(new.encode()).hexdigest() + '  portrait.md\n')
+        self.assertFalse((self.store / 'portrait.md.sha256').exists())
         self.assertIn('I am Juniper.', self.ok('context.select', event='resume')['items'][0]['text'])
         self.assertEqual(self.ok('proposal.list', profileId='work')['items'], [])
         stale = self.request('browse.edit', id='portrait', baseHash=page['baseHash'], text=page['text'])

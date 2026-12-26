@@ -105,7 +105,7 @@ fi
 
 # --- 1. tools ------------------------------------------------------------------------------------
 missing=0
-for t in python3 jq shasum sha256sum; do
+for t in python3 jq; do
   command -v "$t" >/dev/null 2>&1 || { echo "missing: $t" >&2; missing=1; }
 done
 stat -c %s "$REPO/install.sh" >/dev/null 2>&1 || { echo "missing: GNU stat (stat -c). The synthesis needs it." >&2; missing=1; }

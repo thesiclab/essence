@@ -447,7 +447,6 @@ def browse_edit(a):
         invalid()
     text(a['baseHash'], 64)
     if kind == 'portrait':
-        # The journal owns the two-file transition (Markdown and legacy digest).
         import essence_changes as changes
         import essence_journal as journal
         from essence_proposal_schema import InvalidPortrait, MAX_PORTRAIT, section_heads
@@ -457,17 +456,14 @@ def browse_edit(a):
         except InvalidPortrait:
             raise store.StoreError('invalid_request', 'Keep the eleven visible portrait section headings in order.')
         after = content.encode()
-        checksum = hashed(after)
         with changes.transaction(a, create=True) as (root, db, identity, _):
             before, portrait_id = journal.image(root, *journal.FILES['portrait'])
             if edit_base(root, identifier, hashed(before)) != a['baseHash']:
                 store.conflict('This portrait changed. Open it again before editing.')
-            stamp, stamp_id = journal.image(root, *journal.FILES['digest'])
             event = {'kind': 'edit', 'transactionId': changes.opaque()}
-            journal.commit(root, db, identity, journal.event_names(db), event, {
-                'portrait': (before, after), 'digest': (stamp, (checksum + '  portrait.md\n').encode())},
-                {'portrait': portrait_id, 'digest': stamp_id})
-            base = edit_base(root, identifier, checksum)
+            journal.commit(root, db, identity, journal.event_names(db), event,
+                           {'portrait': (before, after)}, {'portrait': portrait_id})
+            base = edit_base(root, identifier, hashed(after))
         return {'id': identifier, 'baseHash': base}
     with store.open_store(a['path'], exclusive=True) as root:
         store.require_native(root)

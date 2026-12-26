@@ -14,6 +14,7 @@ from essence_proposal_schema import MAX_PORTRAIT, compact, digest
 
 EVENT = re.compile(r'event-[0-9]{16}\.json\Z')
 HASH = re.compile(r'[0-9a-f]{64}\Z')
+# 'digest' is only for records of Essence 4.0.0 and earlier: reading them and restoring an interrupted one.
 FILES = {'portrait': (DOCUMENT, MAX_PORTRAIT), 'digest': (DIGEST, 256)}
 # Learning may also change landscapes, their cards and their history: one file kind per file.
 LANDSCAPE = re.compile(r'(landscape|cards|history):([a-zA-Z0-9][a-zA-Z0-9_-]{0,119})\Z')
@@ -169,10 +170,10 @@ def read_event(db, name, identity, optional=False):
                 event['kind'] not in ('record', 'approve', 'reject', 'undo', 'edit') or
                 not isinstance(event['files'], dict) or
                 any(k not in FILES and not LANDSCAPE.fullmatch(k) for k in event['files']) or
-                ('portrait' in event['files']) != ('digest' in event['files'])):
+                'digest' in event['files'] and 'portrait' not in event['files']):
             unsafe()
         if ((event['kind'] != 'edit' and not re.fullmatch('[0-9a-f]{32}', event['proposalId'])) or
-                (event['kind'] == 'edit' and ('proposalId' in event or event['files'].keys() != FILES.keys())) or
+                (event['kind'] == 'edit' and ('proposalId' in event or event['files'].keys() - {'digest'} != {'portrait'})) or
                 event['kind'] != 'record' and not re.fullmatch('[0-9a-f]{32}', event['transactionId']) or
                 event['images'].keys() != event['files'].keys()):
             unsafe()

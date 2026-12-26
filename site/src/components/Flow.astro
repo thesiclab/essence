@@ -6,8 +6,7 @@ const steps = [
   {
     title: 'A session starts',
     body: [
-      'A SessionStart hook checks the portrait against a saved checksum.',
-      'It puts the identity section in front of the agent.',
+      'A SessionStart hook puts the identity section in front of the agent.',
       'It tells the agent to read the whole portrait before its first reply.',
       'The same happens after every context compaction.',
     ],
@@ -62,7 +61,6 @@ const steps = [
         <li>
           <span class="route-dots"><Dot kind="portrait" /></span>
           <b>SessionStart hook</b>
-          <span>checks portrait checksum</span>
           <span>shows the identity section</span>
         </li>
         <li>

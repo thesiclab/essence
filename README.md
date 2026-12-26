@@ -2,7 +2,7 @@
 
 Essence gives an AI coding agent a memory of who it is and how to work with its person. It is a set of Claude Code hooks and four kinds of markdown files: a portrait, landscapes, strokes and brushes, plus one list of cabinets for the secrets that load the brushes. Its fifth part is the studio: time of the agent's own, at night, with no task. Its sixth part is the sketchbook: the agent's running notes, one file per month, so a new session can pick the thread back up. The project was called `session-essence` before.
 
-![The SessionStart hook prints the portrait's identity section and tells the agent to read the whole file; after an edit outside the pipeline it prints an integrity warning](docs/demo.png)
+![The SessionStart hook prints the portrait's identity section and tells the agent to read the whole file](docs/demo.png)
 
 _Real output of `hooks/session-start-verify.sh` on the invented example portrait. Lines are wrapped to fit, and one emoji and one standing-rule line are left out._
 
@@ -56,7 +56,7 @@ With `landscapeCheck: 1`, `landscape.check` lists problems in one landscape or a
 
 With `proposal: 1` and `history: 1`, record a validated result before asking for approval. Review shows each proposed change (the bullet, or the exact text before and after) and its reason. Approval checks the original snapshot again. Rejection records the range separately; only an explicit retry can revisit it. Approving an empty result processes its range without changing a document. `history.previewUndo` shows the reverse changes. Undo restores every file the change touched and removes a landscape it created. Undo refuses to overwrite a later edit and does not make the source eligible again.
 
-Back up `.essence-state` with the portrait and digest: it contains private preimages, decisions and recovery data. Native writers sharing the store lock get an all-or-nothing view of a change. Other readers can see the portrait and digest change at different times. When an outside editor races a write, the companion keeps displaced files rather than discarding them and reports a conflict. It refuses writes on filesystems without atomic exchange. After an interruption, `proposal.recover` or the next review restores the original files; if it cannot do that without displacing newer work, it leaves both versions for the owner. Read-only inspection never performs recovery.
+Back up `.essence-state` with the portrait: it contains private preimages, decisions and recovery data. Native writers sharing the store lock get an all-or-nothing view of a change. Other readers can see the files of one change appear at different times. When an outside editor races a write, the companion keeps displaced files rather than discarding them and reports a conflict. It refuses writes on filesystems without atomic exchange. After an interruption, `proposal.recover` or the next review restores the original files; if it cannot do that without displacing newer work, it leaves both versions for the owner. Read-only inspection never performs recovery.
 
 An editor can also save through a descriptor it opened before an exchange. If that happens during publication, the companion detects the changed original and attempts rollback. If it happens after commit, the next history or proposal operation reports a conflict. Back up the whole store before manual reconciliation: the editor’s version is under `.essence-state/held-…`, and the published version remains at the document path.
 
@@ -89,7 +89,7 @@ A few hooks keep the files loaded and current. Each hook is a script that Claude
 
 | Script | Event | What it does |
 | --- | --- | --- |
-| `hooks/session-start-verify.sh` | SessionStart | Checks the checksum, prints section 1, tells the agent to read the whole portrait, lists the landscapes. |
+| `hooks/session-start-verify.sh` | SessionStart | Prints section 1, tells the agent to read the whole portrait, lists the landscapes. |
 | `hooks/essence-synthesize.sh` | PreCompact, SessionEnd | Updates the portrait and the landscapes from the transcript. |
 | `hooks/essence-nudge.py` | UserPromptSubmit | Reminds the agent to update landscapes and the sketchbook when the transcript has grown long. |
 | `hooks/essence-now.sh` | UserPromptSubmit | Prints the current time, and how long since the last message and since the session began. |
@@ -254,12 +254,11 @@ The portrait gives the agent back its character after a compaction. The sketchbo
 
 ## How a session starts
 
-The SessionStart hook (`hooks/session-start-verify.sh`) runs at startup and after every compaction. It does four things:
+The SessionStart hook (`hooks/session-start-verify.sh`) runs at startup and after every compaction. It does three things:
 
-1. It checks the portrait against its checksum file (`portrait.md.sha256`). On a mismatch it prints a warning above everything else.
-2. It prints the identity section.
-3. It tells the agent to read the whole portrait now, with exact Read ranges.
-4. It lists the landscapes, one line each.
+1. It prints the identity section.
+2. It tells the agent to read the whole portrait now, with exact Read ranges.
+3. It lists the landscapes, one line each.
 
 Hook output is capped, so a plain `cat` of the portrait gets cut. The hook prints only section 1 and gives the agent the Read calls for the rest.
 
@@ -283,7 +282,7 @@ The PreCompact and SessionEnd hooks run `hooks/essence-synthesize.sh`. The hook 
    - the portrait shrank by more than 20 percent,
    - the portrait grew past its hard cap, `ESSENCE_PORTRAIT_MAX` (default 160000 bytes),
    - section 1 changed.
-7. If the run passes, the supervisor saves a copy of the new portrait, updates the checksum, records how far the transcript was read and deletes the slice.
+7. If the run passes, the supervisor saves a copy of the new portrait, records how far the transcript was read and deletes the slice.
 
 The agent run starts without the user's other hooks (`--setting-sources project,local`). A formatter hook once rewrote the portrait's quotes during a dry run.
 
@@ -345,7 +344,7 @@ This notice does not change your open-source license rights, limit rights or rem
 
 ## Install
 
-You need Linux, bash, Python 3, `jq`, `shasum`, `sha256sum`, GNU `stat`, and the `claude` command on your PATH. The scripts use only the Python standard library.
+You need Linux, bash, Python 3, `jq`, GNU `stat`, and the `claude` command on your PATH. The scripts use only the Python standard library.
 
 1. Copy the hooks:
 
