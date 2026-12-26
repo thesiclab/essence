@@ -335,6 +335,14 @@ The rules come from ASD-STE100 Simplified Technical English, the controlled lang
 - Every fact dated.
 - No em dashes, no semicolons, no filler words.
 
+## Beta software
+
+This software is in beta. It may contain bugs, behave unexpectedly, or change between releases. Using it may interrupt your work or cause data loss. Test it in an isolated environment with non-sensitive data, keep backups, and don’t rely on it for critical workloads.
+
+The software is provided “as is” under the open-source [license](./LICENSE) included with this release. We don’t promise that it will be error-free, secure, or suitable for your particular use. The license explains the warranty disclaimers and limits on liability for losses arising from use of the software, to the extent permitted by applicable law.
+
+This notice does not change your open-source license rights, limit rights or remedies that the law does not allow us to limit, or override commitments in a separate written agreement.
+
 ## Install
 
 You need Linux, bash, Python 3, `jq`, `shasum`, `sha256sum`, GNU `stat`, and the `claude` command on your PATH. The scripts use only the Python standard library.
