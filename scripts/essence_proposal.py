@@ -155,11 +155,10 @@ def bound(fd, args):
     schema.require(isinstance(token, str) and len(token) == 64 and all(c in '0123456789abcdef' for c in token))
     snapshot.bind(token[:32])
     if snapshot.id != token:
-        # A proposal recorded by Essence 4.0.0 or earlier also bound the identity of the checksum file.
-        identities = snapshot.identities
-        snapshot.identities = dict(identities, digest=image(fd, DIGEST, 256)[1])
+        # A proposal prepared by Essence 4.0.0 or earlier also bound the identity of the checksum file.
+        # It stays in the snapshot: a facts run binds the same ID again from its messages.
+        snapshot.identities['digest'] = image(fd, DIGEST, 256)[1]
         snapshot.bind(token[:32])
-        snapshot.identities = identities
     if snapshot.id != token:
         raise StoreError('conflict', 'The proposal no longer matches its source or store snapshot.')
     return snapshot

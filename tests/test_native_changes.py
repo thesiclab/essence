@@ -154,6 +154,26 @@ class Changes(unittest.TestCase):
         self.ok('proposal.approve', proposalId=pid)
         self.assertNotEqual(self.doc.read_bytes(), self.original)
 
+    def test_facts_run_prepared_by_an_old_version_can_be_recorded_and_approved(self):
+        cases = ((False, {}, 'The orchard app ships on Friday.'), (True, {}, 'The pear app ships on Monday.'),
+                 (True, {'cards': True}, 'The plum app ships on Tuesday.'))
+        for number, (had_file, extra, span) in enumerate(cases, 1):
+            with self.subTest(had_file=had_file, **extra):
+                messages = [dict(role='user', text=span)]
+                self.stamp.unlink(missing_ok=True)
+                if had_file:
+                    self.old_stamp(self.doc.read_bytes())
+                source = dict(self.key, start=number, end=number, firstId=f'm{number}', lastId=f'm{number}')
+                base = dict(source=source, model=dict(provider='fixture', id='example'), schemaVersion=2, facts=True,
+                            targets=[dict(documentId='portrait', sectionId='active-context')], **extra)
+                prepared = self.hooked(OLD_FORMAT, 'proposal.prepare', messages=messages, **base)['result']
+                fact = dict(message=0, sectionId='active-context', kind='change', span=span, conflicts=None)
+                output = dict(schemaVersion=2, requestHash=json.loads(prepared['prompt'])['requestHash'],
+                              edits=[], suggestions=[], facts=[fact])
+                pid = self.record(snapshotId=prepared['snapshotId'], output=json.dumps(output), messages=messages, **base)
+                self.ok('proposal.approve', proposalId=pid)
+                self.assertIn(f'- {span}\n', self.doc.read_text())
+
     def test_interrupted_old_approval_is_restored(self):
         self.old_stamp(self.original)
         stamp = self.stamp.read_bytes()
