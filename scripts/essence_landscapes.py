@@ -33,7 +33,8 @@ MAX_LINE = 600
 DATE = re.compile(r'(?<![0-9])([0-9]{4})-([0-9]{2})-([0-9]{2})(?![0-9])')
 LEAD = re.compile(r'^\s*(?:[-*+]|[0-9]+[.)])\s+')
 LAST = re.compile(r'Last updated\s*:\s*(\S*)', re.I)
-LABEL = re.compile(r'((?:[A-Z0-9][A-Z0-9#./_-]*\s+){0,3}?)(STATE|STATUS|BLOCKED)(?=[\s:(,.]|$)')
+LABEL = re.compile(r'(?:[0-9]{4}-[0-9]{2}-[0-9]{2}\s+[0-9]{2}:[0-9]{2}\s+)?'
+                   r'((?:[A-Z0-9][A-Z0-9#./_-]*\s+){0,3}?)(STATE|STATUS|BLOCKED)(?=[\s:(,.]|$)')
 FENCE = re.compile(r'^\s*(```|~~~)')
 
 

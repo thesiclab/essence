@@ -378,6 +378,16 @@ class LandscapeCheck(unittest.TestCase):
                                                ('landscape:bad', 'one-state'), ('landscape:bad', 'triggers')])
         self.assertEqual(self.rules('landscape:good'), [])
 
+    def test_dated_status_lines_count_once_per_thread(self):
+        self.write('landscapes/plan.md', BAKING +
+                   '- 2026-01-02 09:20 STATE Mixing.\n'
+                   '- 2026-01-03 10:20 STATE Baking.\n'
+                   '- 2026-01-02 09:20 OVEN STATUS Cold.\n'
+                   '- OVEN STATUS Hot.\n'
+                   '- 2026-01-03 10:20 DOUGH STATUS Ready.\n'
+                   '```\n- 2026-01-02 09:20 DOUGH STATUS Resting.\n```\n')
+        self.assertEqual(self.rules(), [('landscape:plan', 'one-state')] * 2)
+
     def test_future_dates_do_not_make_last_updated_stale(self):
         self.write('landscapes/plan.md', BAKING + '- Token expires 2999-01-01.\n')
         self.assertEqual(self.rules(), [])
