@@ -76,7 +76,7 @@ Then run it:
 ./install.sh --tz Europe/Berlin --person Alex --agent Robin
 ```
 
-You should see `done:` lines, one per action, among them `started the sketchbook`, and at the end `Next: write section 1 of ~/.claude/essence/portrait.md`. A second run prints `same:` and `kept:` lines and changes nothing. To undo it, run `./install.sh --uninstall` (see Uninstall).
+You should see a short beta notice, then `done:` lines, one per action, among them `started the sketchbook`, and at the end `Next: write section 1 of ~/.claude/essence/portrait.md`. A second run prints `same:` and `kept:` lines and changes nothing. To undo it, run `./install.sh --uninstall` (see Uninstall).
 
 **One question before you run it for real: what may the sketchbook hold?** The sketchbook is your agent's running notes. It never holds a secret. Besides work, it can hold what you bring up about the rest of your life (health, money, family), or stay with work only. Pick one:
 

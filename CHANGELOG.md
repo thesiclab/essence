@@ -4,6 +4,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- `install.sh` prints a short beta notice on stderr before it makes any change. The site shows the same notice under the install line (#136).
+
 ## [4.0.0] - 2026-12-26
 
 ### Removed

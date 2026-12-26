@@ -448,6 +448,10 @@ h3 {
   display: none;
 }
 
+.beta {
+  max-width: var(--measure);
+}
+
 .key {
   list-style: none;
   padding: 0;
