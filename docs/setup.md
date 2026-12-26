@@ -28,7 +28,7 @@ There are two ways through the install. `./install.sh` does the mechanical part 
 ### Limits
 
 - The hooks in this guide read Claude Code's transcript format and work only with Claude Code. [Essence in Trailcam](https://github.com/thesiclab/trailcam/blob/main/docs/trailcam/essence.md) uses a separate companion, not these hooks.
-- It is tested on Linux. On macOS, the synthesis does not run as it is: it uses GNU `stat -c`, which macOS does not have. The other hooks use only bash, Python, `awk`, `shasum` and `date` options that macOS also has, but that was read from the code, not tested.
+- It is tested on Linux. On macOS, the synthesis does not run as it is: it uses GNU `stat -c`, which macOS does not have. The other hooks use only bash, Python, `awk` and `date` options that macOS also has, but that was read from the code, not tested.
 - The install gives your agent an empty portrait. The character in a mature portrait comes from months of corrections, one at a time. No install can supply that.
 
 ## Before you start
@@ -42,8 +42,6 @@ You need each of these. Run the command beside it to check.
 | bash                                   | `bash --version`                     | `GNU bash`, version 4 or newer       |
 | Python 3.8 or newer (tested with 3.12) | `python3 --version`                  | `Python 3.8` or higher               |
 | jq                                     | `jq --version`                       | `jq-1.6` or newer                    |
-| shasum                                 | `shasum --version`                   | a version number                     |
-| sha256sum                              | `sha256sum --version`                | `sha256sum (GNU coreutils)`          |
 | GNU stat                               | `stat --version`                     | `stat (GNU coreutils)`               |
 | git                                    | `git --version`                      | a version number                     |
 | Claude Code reads `~/.claude`          | `echo "${CLAUDE_CONFIG_DIR:-unset}"` | `unset`                              |
@@ -51,10 +49,10 @@ You need each of these. Run the command beside it to check.
 To check all of them at once, run this. It prints one line per missing tool, then `checked`:
 
 ```bash
-for t in claude bash python3 jq shasum sha256sum git; do command -v "$t" >/dev/null || echo "missing: $t"; done; stat --version 2>/dev/null | grep -q GNU || echo "missing: GNU stat"; echo checked
+for t in claude bash python3 jq git; do command -v "$t" >/dev/null || echo "missing: $t"; done; stat --version 2>/dev/null | grep -q GNU || echo "missing: GNU stat"; echo checked
 ```
 
-To install a missing tool on Debian or Ubuntu, use `sudo apt install jq` (or the tool's package). `shasum` comes with Perl. On Fedora, `shasum` is in the package `perl-Digest-SHA`.
+To install a missing tool on Debian or Ubuntu, use `sudo apt install jq` (or the tool's package).
 
 Essence uses `~/.claude` for its scripts and files. If `CLAUDE_CONFIG_DIR` is set, Claude Code reads its settings from another folder, and this guide does not cover that.
 
@@ -402,7 +400,7 @@ Now run the session-start hook by hand. It is the same command Claude Code runs:
 echo '{"source":"startup"}' | bash ~/.claude/scripts/session-start-verify.sh
 ```
 
-You should see `## Essence Portrait`, a note that `portrait.md.sha256` does not exist yet, your section 1, and a block that starts with `READ YOUR ENTIRE PORTRAIT NOW` and gives Read ranges such as `offset=1 limit=101`, then the list of your landscapes once you have any, then a `Sketchbook` block that names the parts of it to read and the scope. The note about the checksum is expected until the first synthesis that changes the portrait.
+You should see `## Essence Portrait`, your section 1, and a block that starts with `READ YOUR ENTIRE PORTRAIT NOW` and gives Read ranges such as `offset=1 limit=101`, then the list of your landscapes once you have any, then a `Sketchbook` block that names the parts of it to read and the scope.
 
 #### 9. Optional: keep a local history
 
@@ -424,7 +422,7 @@ Start Claude Code in any project folder:
 claude
 ```
 
-Send a first message, such as `hello`. Before it replies, your agent should call Read on `~/.claude/essence/portrait.md` (one call per range the hook gave) and then say in one short line that the portrait is loaded. That line is the proof that the hook ran and the agent read the file. It may also mention the checksum note.
+Send a first message, such as `hello`. Before it replies, your agent should call Read on `~/.claude/essence/portrait.md` (one call per range the hook gave) and then say in one short line that the portrait is loaded. That line is the proof that the hook ran and the agent read the file.
 
 Two more checks:
 
@@ -468,7 +466,7 @@ What it does, in order:
 3. It saves a copy of the portrait in `~/.claude/essence/portraits/<time>-before.md`, and copies of the landscapes, strokes and brushes.
 4. It starts one `claude -p` run with only the Read and Edit tools, in `~/.claude/essence`, without your other hooks.
 5. It checks the result. It puts the saved copies back if a `### N.` heading is missing, repeated or out of order, if the portrait shrank by more than 20 percent, if it grew past `ESSENCE_PORTRAIT_MAX`, if section 1 changed, or if an added line looks planted (an instruction, a secret, an unknown web address, hidden characters).
-6. If the run passed and changed the portrait, it saves `<time>-after.md` and writes the checksum file `portrait.md.sha256`.
+6. If the run passed and changed the portrait, it saves `<time>-after.md`.
 
 ### Run it once by hand
 
@@ -496,7 +494,7 @@ You should see, on the error stream:
 Essence: DRY RUN on a copy in /tmp/essence-dry.XXXXXX (the real portrait is not touched)
 Essence v3: run <time>, transcript <session>.jsonl bytes 0..<size>, {"end": ..., "person": 5, ...}, model opus, DRY RUN
 <the model's summary: one line per edit, or "routine, no edits">
-Essence: portrait changed; checksum updated; copies <time>-before.md and <time>-after.md
+Essence: portrait changed; copies <time>-before.md and <time>-after.md
 Essence: finished <time> (agent exit 0, verdict: ok)
 ```
 
@@ -525,7 +523,6 @@ After a run that changed the portrait:
 
 - `portrait.md` has a few edited or added lines. Most runs add zero to three lines across sections 2, 3, 5 and 6.
 - `portraits/<time>-before.md` and `portraits/<time>-after.md` are the copies from before and after.
-- `portrait.md.sha256` holds the new checksum.
 - `synthesis-status.json` says how the run ended.
 - `synth-state.json` records how far each transcript was read.
 - `last-synthesis.log` is the log of the last run.
@@ -546,27 +543,17 @@ diff ~/.claude/essence/portraits/<time>-before.md ~/.claude/essence/portrait.md
 
 ### Roll back to the previous copy
 
-Put the `before` copy back, then write the checksum for it. Without the second command, the next session start shows an integrity warning:
+Put the `before` copy back:
 
 ```bash
 cp ~/.claude/essence/portraits/<time>-before.md ~/.claude/essence/portrait.md
-(cd ~/.claude/essence && sha256sum portrait.md > portrait.md.sha256)
 ```
 
-With the local history, you can instead restore the file from the commit before the run. Git writes the file with your default mode, so set it back to 600, then write the checksum:
+With the local history, you can instead restore the file from the commit before the run. Git writes the file with your default mode, so set it back to 600:
 
 ```bash
 git -C ~/.claude/essence checkout HEAD~1 -- portrait.md
 chmod 600 ~/.claude/essence/portrait.md
-(cd ~/.claude/essence && sha256sum portrait.md > portrait.md.sha256)
-```
-
-### After you edit the portrait yourself
-
-The checksum file changes only when a synthesis changes the portrait. If you or your agent edit the portrait in any other way, the next session start shows `PORTRAIT INTEGRITY WARNING` and tells the agent not to trust the portrait. After every edit you meant to make, write the checksum again:
-
-```bash
-(cd ~/.claude/essence && sha256sum portrait.md > portrait.md.sha256)
 ```
 
 ## Growing it
@@ -589,7 +576,7 @@ Fill in the six parts. Then list it in section 11 of the portrait, under `**The 
 - **billing-service** (landscapes/billing-service.md). Triggers: billing, invoice, payments. Last updated: 2027-01-20.
 ```
 
-Write the checksum again (see above). You should see your landscape when you run `ls ~/.claude/essence/landscapes/`. To test it, start a new session and ask ten questions about the area. Your agent should answer from the landscape alone.
+You should see your landscape when you run `ls ~/.claude/essence/landscapes/`. To test it, start a new session and ask ten questions about the area. Your agent should answer from the landscape alone.
 
 ### Add a stroke
 
@@ -789,24 +776,6 @@ A run that stopped in the middle can leave files in `~/.claude/essence/run/` and
 if kill -0 "$(cat ~/.claude/essence/.synthesis-running 2>/dev/null)" 2>/dev/null; then echo "a synthesis is running; wait for it"; else rm -f ~/.claude/essence/.synthesis-running; rm -rf ~/.claude/essence/run/*; echo cleaned; fi
 ```
 
-### PORTRAIT INTEGRITY WARNING at session start
-
-Symptom: the session start shows `PORTRAIT INTEGRITY WARNING`, and the agent hesitates to use the portrait.
-
-Check: did you, or your agent, edit the portrait since the last synthesis that changed it? Compare with the newest saved copy:
-
-```bash
-diff "$(ls -t ~/.claude/essence/portraits/*-after.md | head -1)" ~/.claude/essence/portrait.md
-```
-
-Fix: if every difference is one you meant, write the checksum again:
-
-```bash
-(cd ~/.claude/essence && sha256sum portrait.md > portrait.md.sha256)
-```
-
-If a difference is not yours, restore a saved copy (see Roll back to the previous copy).
-
 ### A broken settings.json
 
 Symptom: Claude Code reports a problem with your settings when it starts, and no Essence hook runs. `./install.sh` stops with `settings.json is not valid JSON` and changes nothing.
@@ -832,7 +801,6 @@ cp ~/.claude/settings.json.bak-essence ~/.claude/settings.json
 Symptom and fix, per tool:
 
 - **jq missing.** `./install.sh` stops with `missing: jq`. The manual merge in step 7 prints `jq: command not found`. The hooks still run, but without jq the session start skips its status notes. Install jq.
-- **sha256sum missing.** The synthesis stops after the model run, at the checksum. The model's edit stays in the portrait, the log ends without a `finished` line, `portrait.md.sha256` is left empty, and every session start shows `PORTRAIT INTEGRITY WARNING`. Install GNU coreutils. Then check the edit with `diff`, write the checksum by hand (above), and remove the leftovers with the cleanup command above.
 - **GNU stat missing** (macOS). The synthesis prints `stat: illegal option -- c` and stops before the model run, right after it saved the `before` copy. The portrait does not change. The slice stays in `run/`: remove it with the cleanup command above. Essence's synthesis does not run on macOS as it is.
 - **python3 missing.** Every Python hook fails with `python3: command not found` (exit code 127), and the synthesis cannot cut the transcript. The hook log from Your first session shows the error. Install Python 3.
 - **claude missing from the hook's PATH.** See the synthesis table above.

@@ -2,6 +2,7 @@
 
 Run from the repository root:  python3 -m unittest discover -s tests -v
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -359,16 +360,27 @@ class SynthesizeTest(unittest.TestCase):
         self.assertEqual(self.status()["verdict"], "ok")
         self.assertTrue(self.status()["portrait_changed"])
         self.assertIn("a new lesson from the fake run", self.portrait())
-        self.assertTrue(os.path.exists(os.path.join(self.dir, "portrait.md.sha256")))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "portrait.md.sha256")))
         state = json.loads(read(os.path.join(self.dir, "synth-state.json")))
         self.assertEqual(state[self.transcript], os.path.getsize(self.transcript))
         self.assertEqual(os.listdir(os.path.join(self.dir, "run")), [])   # the slice was deleted
-        # the session-start hook now finds a matching checksum and shows section 1
         out = subprocess.run(["bash", os.path.join(HOOKS, "session-start-verify.sh")], env=self.env,
                              capture_output=True, text=True).stdout
-        self.assertNotIn("INTEGRITY WARNING", out)
         self.assertIn("- I am the test agent.", out)
         self.assertIn("READ YOUR ENTIRE PORTRAIT NOW", out)
+
+    def test_session_start_ignores_an_old_checksum_file(self):
+        stamp = os.path.join(self.dir, "portrait.md.sha256")
+        def out():
+            return subprocess.run(["bash", os.path.join(HOOKS, "session-start-verify.sh")], env=self.env,
+                                  capture_output=True, text=True).stdout
+        without = out()
+        self.assertTrue(without.startswith("## Essence Portrait\n\n### 1. IDENTITY\n"), without[:200])
+        for name, data in (("matching", self.original), ("stale", "an older portrait")):
+            with self.subTest(name):
+                with open(stamp, "w") as f:
+                    f.write(hashlib.sha256(data.encode()).hexdigest() + "  portrait.md\n")
+                self.assertEqual(out(), without)
 
     def test_removed_heading_is_rolled_back(self):
         r = self.run_synth("drop-heading")

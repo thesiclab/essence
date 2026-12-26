@@ -117,7 +117,7 @@ def setup(root, dry, tz, person, agent, scope, reread, sources):
         inspect(path)
         if os.environ.get(key):
             env[key] = str(path)
-    for name in ('portrait.md.sha256', '.drift-check-due', 'synthesis-status.json', 'nudge-state.json',
+    for name in ('.drift-check-due', 'synthesis-status.json', 'nudge-state.json',
                  'reread-state.json', 'check-count.json', 'sketchbook/.lock', 'sketchbook/.size-warning'):
         inspect(memory / name)
     for folder in ('landscapes', 'brushes', 'sketchbook'):

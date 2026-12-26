@@ -1,6 +1,5 @@
 """Learning grammar 2: surgical edits, landscapes, new landscapes, the inbox and landscape.check."""
 import datetime
-import hashlib
 import json
 import tempfile
 import unittest
@@ -34,7 +33,6 @@ class Learning(unittest.TestCase):
         for head, lines in PORTRAIT_LINES.items():
             text = text.replace(head, head + lines)
         self.doc.write_text(text)
-        (self.root / 'portrait.md.sha256').unlink(missing_ok=True)
         (self.root / 'landscapes').mkdir(mode=0o700, exist_ok=True)
         self.baking = self.root / 'landscapes' / 'baking.md'
         self.baking.write_text(BAKING)
@@ -128,8 +126,6 @@ class Learning(unittest.TestCase):
                  append='- The timer is in `drawer 2` (record).')])
         text = self.doc.read_text()
         self.assertIn('short answers with one example', text)
-        self.assertEqual((self.root / 'portrait.md.sha256').read_text(),
-                         hashlib.sha256(text.encode()).hexdigest() + '  portrait.md\n')
         self.assertIn('runs hot by five degrees', self.baking.read_text())
         self.assertTrue(self.baking.read_text().endswith('- The timer is in `drawer 2` (record).\n'))
         tx = self.ok('history.list', profileId='demo')['items'][0]['transactionId']

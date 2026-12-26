@@ -9,8 +9,26 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import test_native_proposals as protocol
+
+# Makes the current code write what Essence 4.0.0 and earlier wrote: the identity of the checksum file is bound
+# in the snapshot ID, and the file is a second entry in every record that changes the portrait.
+OLD_FORMAT = '''import essence_proposal as p
+base, commit = p.base, j.commit
+def old_base(fd, *args):
+    snapshot = base(fd, *args)
+    snapshot.identities['digest'] = p.image(fd, p.DIGEST, 256)[1]
+    return snapshot
+def old_commit(root, db, identity, names, event, files, expected=None):
+    if 'portrait' in files:
+        stamp, seen = p.image(root, p.DIGEST, 256)
+        line = j.digest(files['portrait'][1]) + '  portrait.md\\n'
+        files, expected = dict(files, digest=(stamp, line.encode())), dict(expected, digest=seen)
+    commit(root, db, identity, names, event, files, expected)
+p.base, j.commit = old_base, old_commit
+'''
 
 
 class Changes(unittest.TestCase):
@@ -61,7 +79,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(change, protocol.WIRE['reviewDeltaExample'])
         self.ok('proposal.approve', proposalId=pid)
         data = self.doc.read_bytes()
-        self.assertEqual(self.stamp.read_text(), hashlib.sha256(data).hexdigest()+'  portrait.md\n')
+        self.assertFalse(self.stamp.exists())
         self.assertIn(change['after'].encode(), data.split(b'### 2. COMMUNICATION')[1].split(b'### 3.')[0])
         self.assertEqual(self.record(**args), pid)
         self.ok('proposal.approve', proposalId=pid)
@@ -83,14 +101,99 @@ class Changes(unittest.TestCase):
             if not path.name.startswith('held-'):  # Displaced originals retain their original policy.
                 self.assertEqual(path.stat().st_mode & 0o077, 0)
 
-    def hooked_approve(self, pid, hook):
+    def hooked(self, hook, op, **args):
         program = ('import sys, os, runpy\nsys.path.insert(0, sys.argv[1]); import essence_journal as j\n'
                    + hook + '\nrunpy.run_path(sys.argv[2],run_name="__main__")')
-        args = {'path':str(self.root), 'proposalId':pid}
-        proc = subprocess.run([sys.executable, '-IBS', '-c', program, str(protocol.ENTRY.parent),
-                               str(protocol.ENTRY)], input=json.dumps(dict(v=1, id='race', op='proposal.approve', args=args)),
+        proc = subprocess.run([sys.executable, '-IBS', '-c', program, str(protocol.ENTRY.parent), str(protocol.ENTRY)],
+                              input=json.dumps(dict(v=1, id='race', op=op, args=dict(args, path=str(self.root)))),
                               capture_output=True, text=True, timeout=5, check=True)
         return json.loads(proc.stdout)
+
+    def hooked_approve(self, pid, hook):
+        return self.hooked(hook, 'proposal.approve', proposalId=pid)
+
+    def old_stamp(self, data):
+        self.stamp.write_text(hashlib.sha256(data).hexdigest() + '  portrait.md\n')
+        self.stamp.chmod(0o600)
+
+    def old_record(self, start):
+        with mock.patch.object(self, 'call', lambda op, **args: self.hooked(OLD_FORMAT, op, **args)):
+            args = self.stage_args(start)
+            return args, self.record(**args)
+
+    def test_undo_of_an_old_record_restores_the_portrait_and_leaves_the_checksum_file(self):
+        for number, had_file in enumerate((False, True), 1):
+            with self.subTest(had_file=had_file):
+                if had_file:
+                    self.old_stamp(self.original)
+                else:
+                    self.stamp.unlink(missing_ok=True)
+                reply = self.hooked_approve(self.old_record(number)[1], OLD_FORMAT)
+                self.assertTrue(reply['ok'], reply)
+                event = json.loads(max((self.root/'.essence-state').glob('event-*.json')).read_bytes())
+                self.assertEqual(set(event['files']), {'portrait', 'digest'})
+                applied, stamp = self.doc.read_bytes(), self.stamp.read_bytes()
+                self.assertNotEqual(applied, self.original)
+                tid = self.history()[0]['transactionId']
+                self.ok('history.previewUndo', transactionId=tid)
+                self.ok('history.undo', transactionId=tid)
+                self.assertEqual((self.doc.read_bytes(), self.stamp.read_bytes()), (self.original, stamp))
+                self.assertEqual(self.history()[0]['kind'], 'undo')
+
+    def test_old_record_can_be_undone_after_the_checksum_file_was_deleted(self):
+        self.hooked_approve(self.old_record(1)[1], OLD_FORMAT)
+        self.stamp.unlink()
+        self.ok('history.undo', transactionId=self.history()[0]['transactionId'])
+        self.assertEqual(self.doc.read_bytes(), self.original)
+        self.assertFalse(self.stamp.exists())
+
+    def test_proposal_waiting_since_an_old_version_can_be_approved(self):
+        self.old_stamp(self.original)
+        args, pid = self.old_record(1)
+        self.assertNotEqual(args['snapshotId'], self.stage_args(1)['snapshotId'])
+        self.ok('proposal.approve', proposalId=pid)
+        self.assertNotEqual(self.doc.read_bytes(), self.original)
+
+    def test_facts_run_prepared_by_an_old_version_can_be_recorded_and_approved(self):
+        cases = ((False, {}, 'The orchard app ships on Friday.'), (True, {}, 'The pear app ships on Monday.'),
+                 (True, {'cards': True}, 'The plum app ships on Tuesday.'))
+        for number, (had_file, extra, span) in enumerate(cases, 1):
+            with self.subTest(had_file=had_file, **extra):
+                messages = [dict(role='user', text=span)]
+                self.stamp.unlink(missing_ok=True)
+                if had_file:
+                    self.old_stamp(self.doc.read_bytes())
+                source = dict(self.key, start=number, end=number, firstId=f'm{number}', lastId=f'm{number}')
+                base = dict(source=source, model=dict(provider='fixture', id='example'), schemaVersion=2, facts=True,
+                            targets=[dict(documentId='portrait', sectionId='active-context')], **extra)
+                prepared = self.hooked(OLD_FORMAT, 'proposal.prepare', messages=messages, **base)['result']
+                fact = dict(message=0, sectionId='active-context', kind='change', span=span, conflicts=None)
+                output = dict(schemaVersion=2, requestHash=json.loads(prepared['prompt'])['requestHash'],
+                              edits=[], suggestions=[], facts=[fact])
+                pid = self.record(snapshotId=prepared['snapshotId'], output=json.dumps(output), messages=messages, **base)
+                self.ok('proposal.approve', proposalId=pid)
+                self.assertIn(f'- {span}\n', self.doc.read_text())
+
+    def test_interrupted_old_approval_is_restored(self):
+        self.old_stamp(self.original)
+        stamp = self.stamp.read_bytes()
+        pid = self.old_record(1)[1]
+        for swaps in (1, 2):
+            with self.subTest(swaps=swaps):
+                self.crash('proposal.approve', {'proposalId': pid}, 'after', OLD_FORMAT, swaps)
+                self.assertNotEqual(self.doc.read_bytes(), self.original)
+                self.assertEqual(self.stamp.read_bytes() == stamp, swaps == 1)
+                self.assertTrue(self.ok('proposal.recover')['recovered'])
+                self.assertEqual((self.doc.read_bytes(), self.stamp.read_bytes()), (self.original, stamp))
+
+    def test_leftover_checksum_file_never_blocks_or_changes(self):
+        self.old_stamp(b'an older portrait')
+        self.stamp.chmod(0o400)
+        stale = self.stamp.read_bytes()
+        self.ok('proposal.approve', proposalId=self.record(**self.stage_args(1)))
+        self.assertNotEqual(self.doc.read_bytes(), self.original)
+        self.ok('history.undo', transactionId=self.history()[0]['transactionId'])
+        self.assertEqual((self.doc.read_bytes(), self.stamp.read_bytes()), (self.original, stale))
 
     def test_record_preserves_unrelated_private_scratch_file(self):
         state = self.root/'.essence-state'
@@ -227,7 +330,6 @@ def write_old(root, db, event, rollback):
 j.move = write_old''')
         self.assertEqual(reply['error']['code'], 'conflict')
         self.assertEqual(self.doc.read_bytes(), self.original+b'Late editor note.')
-        self.assertFalse(self.stamp.exists())
         self.assertEqual(self.ok('proposal.cursors', **self.key)['pending'], [args['source']])
 
     def test_displaced_descriptor_save_after_commit_reports_conflict_without_losing_either_version(self):
@@ -252,23 +354,20 @@ def save(src_fd, src, dst_fd, dst):
 j.exchange = save''')
         self.assertEqual(reply['error']['code'], 'conflict')
         self.assertEqual(self.doc.read_bytes(), b'Concurrent owner save.')
-        self.assertFalse(self.stamp.exists())
         self.assertEqual(self.ok('proposal.cursors', **self.key)['pending'], [args['source']])
 
-    def test_failure_on_second_swap_rolls_back_before_reply(self):
+    def test_failure_after_a_swap_rolls_back_before_reply(self):
         pid = self.record(**self.stage_args(1))
         original = self.doc.stat()
         reply = self.hooked_approve(pid, '''original = j.swap
-def stop(root, db, kind, *args):
-    if kind == 'digest':
-        j.swap = original
-        raise OSError('synthetic publication failure')
-    original(root, db, kind, *args)
+def stop(*args):
+    j.swap = original
+    original(*args)
+    raise OSError('synthetic publication failure')
 j.swap = stop''')
         self.assertFalse(reply['ok'])
         self.assertEqual(self.doc.read_bytes(), self.original)
         self.assertEqual(self.doc.stat().st_ino, original.st_ino)
-        self.assertFalse(self.stamp.exists())
         self.assertFalse((self.root/'.essence-state/pending.json').exists())
         self.assertEqual(self.ok('proposal.review', proposalId=pid)['status'], 'pending')
 
@@ -285,21 +384,12 @@ j.swap = stop''')
         first = self.history()[0]['transactionId']
         applied = self.doc.read_bytes()
         self.doc.write_bytes(self.original)
-        self.stamp.unlink()
         self.ok('proposal.approve', proposalId=self.record(**self.stage_args(2)))
         self.assertEqual(self.doc.read_bytes(), applied)
         reply = self.call('history.undo', transactionId=first)
         self.assertEqual(reply['error']['code'], 'conflict')
         self.assertIn('later transaction', reply['error']['message'])
         self.assertEqual(self.doc.read_bytes(), applied)
-
-    def test_read_only_digest_refuses_without_installing_a_new_portrait(self):
-        self.stamp.write_text(hashlib.sha256(self.original).hexdigest())
-        self.stamp.chmod(0o400)
-        pid = self.record(**self.stage_args(1))
-        self.assertEqual(self.call('proposal.approve', proposalId=pid)['error']['code'], 'unsafe_store')
-        self.assertEqual(self.doc.read_bytes(), self.original)
-        self.assertEqual(self.history(), [])
 
     def test_replacement_preserves_mode_xattrs_owner_and_group(self):
         key = 'user.essence-test'
@@ -350,7 +440,6 @@ j.swap = stop''')
         self.assertEqual(self.ok('proposal.cursors', **self.key),
                          {'accepted':[later['source']], 'pending':[], 'rejected':[first['source']]})
         self.assertEqual(self.original, self.doc.read_bytes())
-        self.assertFalse(self.stamp.exists())
         retry = self.record(**first, retryRejected=True)
         self.assertNotEqual(pid, retry)
         self.assertEqual(self.ok('proposal.review', proposalId=pid)['status'], 'rejected')
@@ -374,16 +463,20 @@ j.swap = stop''')
         self.assertTrue(self.doc.read_bytes().endswith(b'Manually edited.\n'))
         self.assertEqual(len(self.history()), 1)
 
-    def crash(self, op, args, point):
+    def crash(self, op, args, point, hook='', swaps=1):
         # Inject termination inside a separate process. No crash switch in shipped code.
-        program = '''import os,sys,json,runpy
+        program = f'''import os,sys,json,runpy
 sys.path.insert(0,sys.argv[1]); import essence_journal as journal
+j = journal
+{hook}
 if sys.argv[2] == 'before':
     journal.move = lambda *a, **kw: os._exit(42)
 else:
-    swap = journal.swap
+    swap, left = journal.swap, [{swaps}]
     def stop(*args):
-        swap(*args); os._exit(42)
+        swap(*args); left[0] -= 1
+        if not left[0]:
+            os._exit(42)
     journal.swap = stop
 runpy.run_path(sys.argv[3],run_name='__main__')'''
         request = {'v':1, 'id':'crash', 'op':op, 'args':dict(path=str(self.root), **args)}
@@ -399,15 +492,14 @@ runpy.run_path(sys.argv[3],run_name='__main__')'''
             self.assertEqual(self.call('store.inspect')['error']['code'], 'conflict')
             self.assertEqual(self.ok('proposal.cursors', **self.key), {'accepted':[], 'pending':[args['source']], 'rejected':[]})
             self.assertEqual(self.original, self.doc.read_bytes())
-            self.assertFalse(self.stamp.exists())
             self.assertEqual(self.history(), [])
             self.assertFalse(self.ok('proposal.recover')['recovered'])
         self.ok('proposal.approve', proposalId=pid)
-        applied, stamp = self.doc.read_bytes(), self.stamp.read_bytes()
+        applied = self.doc.read_bytes()
         tid = self.history()[0]['transactionId']
         self.crash('history.undo', {'transactionId':tid}, 'after')
         self.assertTrue(self.ok('proposal.recover')['recovered'])
-        self.assertEqual((self.doc.read_bytes(), self.stamp.read_bytes()), (applied,stamp))
+        self.assertEqual(self.doc.read_bytes(), applied)
         self.assertEqual([t['kind'] for t in self.history()], ['approve'])
 
     def test_interrupted_apply_and_undo_keep_the_access_policy(self):

@@ -13,8 +13,7 @@
 #   4. Starts ONE detached `claude -p` (Opus, tools Read and Edit only) that edits the portrait by the
 #      shape rules in the prompt and updates the landscapes whose work shows in the slice.
 #   5. A supervisor waits for it, checks the portrait still has its 11 sections and a sane size
-#      (if not: puts the saved copy back), updates the checksum, records how far the transcript was read,
-#      and deletes the slice.
+#      (if not: puts the saved copy back), records how far the transcript was read, and deletes the slice.
 # The hook returns at once; steps 4 and 5 run in the background.
 #
 # --dry   work on a COPY of the essence folder (printed), change nothing real, record nothing.
@@ -158,7 +157,7 @@ mkdir -p "$BRUSHES_BEFORE"; private_copy "$BRUSHES_BEFORE/" "$BRUSH_DIR"/*.md
 gitc() {   # gitc MESSAGE: commit the tracked essence files if they changed. Never fails the run.
   [ "$DRY" = 0 ] && [ -d "$ESSENCE_DIR/.git" ] || return 0
   local p paths=()
-  for p in portrait.md portrait.md.sha256 landscapes checks.json .gitignore; do [ -e "$ESSENCE_DIR/$p" ] && paths+=("$p"); done
+  for p in portrait.md landscapes checks.json .gitignore; do [ -e "$ESSENCE_DIR/$p" ] && paths+=("$p"); done
   [ ${#paths[@]} -gt 0 ] || return 0
   python3 - "$ESSENCE_DIR" "$1" "${paths[@]}" <<'PY'
 import os, stat, subprocess, sys
@@ -360,9 +359,7 @@ supervise() {
     if [ "$changed" = true ]; then
       private_edit "$PORTRAIT"
       private_copy "$SNAP_DIR/$TS-after.md" "$PORTRAIT"
-      ( cd "$ESSENCE_DIR" && sha256sum portrait.md > portrait.md.sha256 )
-      private_edit "$ESSENCE_DIR/portrait.md.sha256"
-      echo "Essence: portrait changed; checksum updated; copies $TS-before.md and $TS-after.md" >> "$LOG"
+      echo "Essence: portrait changed; copies $TS-before.md and $TS-after.md" >> "$LOG"
     else
       rm -f "$BEFORE"
       echo "Essence: portrait not changed" >> "$LOG"

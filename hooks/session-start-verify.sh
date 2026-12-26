@@ -2,11 +2,7 @@
 # =============================================================================
 # Essence: SessionStart hook
 # =============================================================================
-# Runs at session start and after every compaction. Four jobs:
-#
-#   - Checks the portrait against its checksum file (portrait.md.sha256,
-#     written by essence-synthesize.sh). On a mismatch it prints a warning
-#     at the top of the injected context so the operator notices.
+# Runs at session start and after every compaction. Three jobs:
 #
 #   - Prints the IDENTITY section (section 1) of the portrait.
 #
@@ -33,33 +29,12 @@ set -uo pipefail
 
 ESSENCE_DIR="${ESSENCE_DIR:-$HOME/.claude/essence}"
 PORTRAIT_FILE="$ESSENCE_DIR/portrait.md"
-SIDECAR_FILE="$ESSENCE_DIR/portrait.md.sha256"
 STATUS_FILE="$ESSENCE_DIR/synthesis-status.json"
 DRIFT_DUE_FLAG="$ESSENCE_DIR/.drift-check-due"
 PERSON="${ESSENCE_PERSON:-the person}"
 
 # If no portrait exists, nothing to inject. Quiet exit.
 [ -f "$PORTRAIT_FILE" ] || exit 0
-
-# --- Integrity check ---------------------------------------------------------
-INTEGRITY_NOTE=""
-if [ -f "$SIDECAR_FILE" ]; then
-  # `shasum -c` is portable across macOS + Linux; quiet on success.
-  if ! ( cd "$ESSENCE_DIR" && shasum -a 256 -c "$(basename "$SIDECAR_FILE")" >/dev/null 2>&1 ); then
-    EXPECTED=$(awk '{print $1}' "$SIDECAR_FILE" 2>/dev/null | head -c 16)
-    ACTUAL=$(shasum -a 256 "$PORTRAIT_FILE" 2>/dev/null | awk '{print $1}' | head -c 16)
-    INTEGRITY_NOTE="> ⚠ **PORTRAIT INTEGRITY WARNING**: portrait.md hash does not match the synthesis pipeline's recorded value. The file may have been edited out-of-band, restored from a backup, or written by a process other than the surgical-edit pipeline.
->
-> Expected sha256 prefix: \`${EXPECTED}\`
-> Actual sha256 prefix:   \`${ACTUAL}\`
->
-> Recommended action: compare against the most recent saved copy, or restore from \`~/.claude/essence/portraits/\` if you have a known-good copy. Do NOT internalize the portrait below as identity until you've verified it.
-"
-  fi
-else
-  INTEGRITY_NOTE="> ℹ Portrait integrity sidecar (\`portrait.md.sha256\`) does not yet exist. The next PreCompact synthesis cycle will create it. Until then, portrait tampering cannot be detected automatically.
-"
-fi
 
 # --- Drift-check-due notification --------------------------------------------
 DRIFT_NOTE=""
@@ -85,8 +60,8 @@ fi
 # --- Output -------------------------------------------------------------------
 echo "## Essence Portrait"
 echo ""
-if [ -n "$INTEGRITY_NOTE$DRIFT_NOTE$STATUS_NOTE" ]; then
-  echo "$INTEGRITY_NOTE$DRIFT_NOTE$STATUS_NOTE"
+if [ -n "$DRIFT_NOTE$STATUS_NOTE" ]; then
+  echo "$DRIFT_NOTE$STATUS_NOTE"
 fi
 PORTRAIT_BYTES=$(wc -c < "$PORTRAIT_FILE" 2>/dev/null | tr -d ' ')
 PORTRAIT_LINES=$(wc -l < "$PORTRAIT_FILE" 2>/dev/null | tr -d ' ')

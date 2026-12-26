@@ -8,9 +8,9 @@ Essence gives a Claude Code agent a memory of who it is and how to work with its
 
 ## Layout
 
-- `hooks/session-start-verify.sh`: SessionStart hook. Checks the checksum, prints section 1, tells the agent to read the whole portrait.
+- `hooks/session-start-verify.sh`: SessionStart hook. Prints section 1, tells the agent to read the whole portrait.
 - `hooks/essence-reduce.py`: cuts the unread part of a transcript down to a plain-text slice. Lines are marked PERSON and AGENT.
-- `hooks/essence-synthesize.sh`: PreCompact and SessionEnd hook. Lock, reduce, save copies, one `claude -p` run with Read and Edit only, supervisor checks and rollback, checksum. The synthesis prompt is inside this file.
+- `hooks/essence-synthesize.sh`: PreCompact and SessionEnd hook. Lock, reduce, save copies, one `claude -p` run with Read and Edit only, supervisor checks and rollback. The synthesis prompt is inside this file.
 - `hooks/essence-nudge.py`: UserPromptSubmit hook. Reminds the agent to update landscapes when the transcript has grown long since the last compaction.
 - `hooks/essence-now.sh`: UserPromptSubmit hook. Prints the current time (`ESSENCE_TZ`, plus UTC) so the agent never estimates it, and how long since the last message and since the session began (a small per-session state file under `${XDG_STATE_HOME:-~/.local/state}/essence-now/`).
 - `hooks/essence-check.py`: Stop hook. Reads the finished reply and blocks the turn when it breaks a rule from the private file `~/.claude/essence/checks.json`. The script holds no rules.
@@ -60,7 +60,7 @@ cd site && npm install && npm run build     # also: npm run dev, npm run preview
 ## Rules for agents
 
 - Ask before large changes. Explain the problem and the proposed fix first. Keep diffs small.
-- Keep the hooks runnable with bash, Python 3 standard library, `jq`, `shasum` and `sha256sum`. A new dependency needs a written argument.
+- Keep the hooks runnable with bash, Python 3 standard library and `jq`. A new dependency needs a written argument.
 - Config is environment variables only. A new variable gets a default in the script and a row in the README settings table. One exception: the studio reads one JSON file (`--config`, else `STUDIO_CONFIG`, else `~/.config/studio/config.json`). A new studio key gets a default in `studio/config.py`, a line in `templates/studio-config.json` and a row in `docs/studio.md`.
 - Run the tests and the checks above before you say a change is done. Say plainly what you did not run.
 - A change to the supervisor checks, the shape rules or the prompt needs a test.
