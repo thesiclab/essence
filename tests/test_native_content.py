@@ -373,6 +373,28 @@ except c.store.StoreError as error: print(error.code)
         self.assertEqual(page['links'], ['brush:account'])
         self.assertEqual(page['triggers'], ['pear'])
 
+    def test_links_with_the_full_address_of_the_store(self):
+        def links(address):
+            row = self.landscape('orchard', 'pear')
+            self.ok('browse.create', kind='brush', slug='account', title='Account')
+            self.ok('browse.create', kind='stroke', slug='prune', title='Prune')
+            self.ok('browse.edit', id=row['id'], baseHash=row['baseHash'],
+                    text=f'# Orchard\nTriggers: pear\n({address}/brushes/account.md) {address}/strokes/prune.md\n')
+            return self.ok('browse.read', id=row['id'])['links']
+
+        both = ['brush:account', 'stroke:prune']
+        for place in ('.trailcam-essence/default/essence-store', 'another place/(my) store'):
+            for number, (address, want) in enumerate((
+                    ('~/' + place, both), (str(self.home / place), both), ('~/.claude/essence', both),
+                    ('~/somewhere-else', []), ('~/x/' + place, []))):
+                with self.subTest(place=place, address=address):
+                    self.store = self.home / place
+                    if number:
+                        self.store.rename(self.home / f'used-{len(list(self.home.iterdir()))}')
+                    self.store.parent.mkdir(parents=True, exist_ok=True)
+                    self.ok('store.create', scope='work')
+                    self.assertEqual(links(address), want)
+
     def test_malformed_or_commented_portrait_never_expands_context(self):
         root = self.store / 'portrait.md'
         valid = root.read_text()
