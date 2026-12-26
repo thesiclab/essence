@@ -8,6 +8,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 - `install.sh` prints a short beta notice on stderr before it makes any change. The site shows the same notice under the install line (#136).
 
+### Fixed
+
+- Links to strokes and brushes written with the store's full address are found wherever the store is, not only in `~/.claude/essence`. Links with that first address still work after a store has moved (#140).
+
 ## [4.0.0] - 2026-12-26
 
 ### Removed

@@ -196,12 +196,17 @@ def browse_list(a):
                 'nextCursor': start + len(page) if start + len(page) < len(all_ids) else None}
 
 
-REFERENCE = re.compile(r'(?:^|[\s(])(?:~/\.claude/essence/)?(strokes|brushes)/([A-Za-z0-9][A-Za-z0-9_-]{0,119})\.md(?=$|[\s)])', re.M)
+def references(path):
+    """Links to strokes and brushes: relative, with the store's own address, or with the first one, which old pages keep."""
+    own, home = os.path.normpath(path) + '/', os.path.expanduser('~').rstrip('/') + '/'
+    full = {'~/.claude/essence/', own} | ({'~/' + own[len(home):]} if own.startswith(home) else set())
+    return re.compile(r'(?:^|[\s(])(?:' + '|'.join(map(re.escape, sorted(full))) +
+                      r')?(strokes|brushes)/([A-Za-z0-9][A-Za-z0-9_-]{0,119})\.md(?=$|[\s)])', re.M)
 
 
-def linked(root, data):
+def linked(root, path, data):
     links = {}
-    for match in REFERENCE.finditer(decoded(data)):
+    for match in references(path).finditer(decoded(data)):
         group, slug = match.groups()
         kind = 'stroke' if group == 'strokes' else 'brush'
         key = kind + ':' + slug
@@ -305,7 +310,7 @@ def browse_read(a):
             if kind in ('landscape', 'stroke', 'cards'):
                 data = stream.read()
                 if kind != 'cards':
-                    detail['links'] = linked(root, data)
+                    detail['links'] = linked(root, a['path'], data)
                 if kind == 'landscape':
                     detail['triggers'], base = landscape_state(root, leaf, data)
                 else:
