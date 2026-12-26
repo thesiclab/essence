@@ -4,6 +4,13 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Essence ships only the hook about Essence itself, `brush-rules`. The hooks `restart-claim`, `spawn-guard`, `unfinished-work` and `repo-delete` are gone, and the store's `repo-delete.json` is no longer read (#129).
+  - If you use Essence without Trailcam, nothing in Essence refuses a second agent on the same work (`spawn-guard`) or a command that deletes a GitHub repository (`repo-delete`) any more. Trailcam 3.0.0 and newer has its own versions of these two.
+  - Nothing to change in your store: a saved switch for a removed hook is ignored, and your own rules in `checks.json` work as before.
+  - Hosts made for an older Essence keep working. `check.evaluate` accepts `facts` and ignores it, and `hook.evaluate` fires nothing for a hook that Essence does not ship.
+
 ## [3.15.0] - 2026-12-25
 
 ### Changed

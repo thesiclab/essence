@@ -129,20 +129,13 @@ runpy.run_path(sys.argv[1], run_name='__main__')
         self.assertEqual(fired['id'], 'sign-off')
         self.assertIn('Good night', fired['reason'])
         self.assertEqual({'fired': None}, self.call('check.evaluate', enabledIds=[], **args)['result'])
-        claim = dict(reply="I'm back.", userText='Thanks.', facts={'restarted': False})
-        fired = self.call('check.evaluate', enabledIds=['restart-claim'], **claim)['result']['fired']
-        self.assertEqual('restart-claim', fired['id'])
-        held = {'held': [{'key': 'brief.md', 'agent': 'Builder'}]}
-        fired = self.call('hook.evaluate', id='spawn-guard', facts=held)['result']['fired']
-        self.assertEqual('spawn-guard', fired['id'])
-        self.assertEqual('invalid_request', self.call('hook.evaluate', id='spawn-guard')['error']['code'])
-        ended = dict(reply='Next step.', userText='Go.', facts={'ended': [{'id': 'Builder', 'status': 'failed'}]})
-        self.assertEqual('unfinished-work',
-                         self.call('check.evaluate', enabledIds=['unfinished-work'], **ended)['result']['fired']['id'])
-        fired = self.call('hook.evaluate', id='repo-delete', facts={'command': 'gh repo delete a/b'})['result']['fired']
-        self.assertEqual('repo-delete', fired['id'])
-        fired = self.call('hook.evaluate', id='brush-rules', facts={'document': 'landscape:none'})['result']['fired']
-        self.assertIsNone(fired)
+        # What a host made for Essence 3.15.0 or older still sends.
+        older = dict(args, facts={'restarted': False, 'ended': [{'id': 'Builder', 'status': 'failed'}]})
+        fired = self.call('check.evaluate', enabledIds=['restart-claim', 'sign-off'], **older)['result']['fired']
+        self.assertEqual('sign-off', fired['id'])
+        for key, facts in (('spawn-guard', {'twice': 'brief.md'}), ('brush-rules', {'document': 'landscape:none'})):
+            self.assertEqual({'fired': None}, self.call('hook.evaluate', id=key, facts=facts)['result'])
+        self.assertEqual('invalid_request', self.call('hook.evaluate', id='brush-rules')['error']['code'])
 
     def test_release_check_accepts_current_engine(self):
         # The npm publish run gates on this script; it must keep up with capability bumps.

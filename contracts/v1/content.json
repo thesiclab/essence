@@ -178,44 +178,6 @@
       "result": { "fired": null }
     },
     {
-      "op": "check.evaluate",
-      "args": {
-        "path": "/selected/store",
-        "enabledIds": ["restart-claim"],
-        "reply": "I'm back.",
-        "userText": "Thanks",
-        "facts": { "restarted": false }
-      },
-      "result": { "fired": { "id": "restart-claim", "reason": "You said a restart happened (\"I'm back\") ..." } }
-    },
-    {
-      "op": "hook.evaluate",
-      "args": {
-        "path": "/selected/store",
-        "id": "spawn-guard",
-        "facts": { "held": [{ "key": "brief.md", "agent": "Builder" }] }
-      },
-      "result": {
-        "fired": { "id": "spawn-guard", "reason": "An agent is already working on this: brief.md (agent Builder is still running). ..." }
-      }
-    },
-    {
-      "op": "check.evaluate",
-      "args": {
-        "path": "/selected/store",
-        "enabledIds": ["unfinished-work"],
-        "reply": "Next I will open the PR.",
-        "userText": "Go on.",
-        "facts": { "ended": [{ "id": "Builder", "status": "failed" }] }
-      },
-      "result": { "fired": { "id": "unfinished-work", "reason": "Work you started ended short since you last reported it: Builder (failed) not named. ..." } }
-    },
-    {
-      "op": "hook.evaluate",
-      "args": { "path": "/selected/store", "id": "repo-delete", "facts": { "command": "gh repo delete someone/project --yes" } },
-      "result": { "fired": { "id": "repo-delete", "reason": "Blocked: this command deletes a GitHub repository (...). ..." } }
-    },
-    {
       "op": "hook.evaluate",
       "args": { "path": "/selected/store", "id": "brush-rules", "facts": { "document": "landscape:tea" } },
       "result": { "fired": null }
@@ -230,5 +192,5 @@
       "result": { "fired": { "id": "brush-rules", "reason": "After your edit, the Essence files have these problems: landscape:tea: No Triggers: line. ..." } }
     }
   ],
-  "detail": "List kinds: portrait, landscape, stroke, brush, month; absent kind lists all. IDs: portrait or kind:slug, month:YYYY-MM and any preserved early-rotation IDs. Browse.read can open all five types. Browse.edit only portrait or landscape and checks canonical format. Browse.triggers edits a landscape's Triggers: line with the same digest as browse.read. Scope is stored by E3; sketch appends only in that store, timestamp chosen by host engine, no model. Existing files are never rotated on read. context.select event one of start, resume, switch, compact, input; host can omit query/actionLandscape. Budget limit enforced on engine and host; omit nonmatches, do not enumerate all unselected documents to model. Use matching indexed triggers only for input; portrait + selected actionLandscape for lifecycle. check.list reads existing rule definitions or neutral shipped examples disabled by default on a fresh native store. check.set is a manual user edit, not learnable; T4 owns master switch and last fired outcome per profile. check.evaluate intersects enabledIds with actual enabled rules, pure no writes; host performs at most one settle-time correction. Legacy hook semantics remain separate. Invalid or expensive rules must not trap settlement. Host chooses when to load; descriptions are data, never hooks. Optional sketchBytes (0 to budgetBytes; start, resume, switch and compact only; capability recentSketches 1) reserves that part of the budget for the newest month's last whole lines, returned as one month item after the portrait and action landscape; omitted is true when older lines were left out. hook.evaluate brush-rules: facts.document is the landscape or brush that was edited. Optional facts.written (string) is the text the edit wrote: every line it added or changed, whole and as it now stands in the file, joined with newlines. Leave out lines the edit did not change, also when the whole file was written again. It is used only to report lines over 600 characters, so a host may leave out shorter lines; without it that one check is skipped. All facts together stay within 16384 bytes as ASCII JSON; when written does not fit, leave it out. An engine that does not know written ignores it."
+  "detail": "List kinds: portrait, landscape, stroke, brush, month; absent kind lists all. IDs: portrait or kind:slug, month:YYYY-MM and any preserved early-rotation IDs. Browse.read can open all five types. Browse.edit only portrait or landscape and checks canonical format. Browse.triggers edits a landscape's Triggers: line with the same digest as browse.read. Scope is stored by E3; sketch appends only in that store, timestamp chosen by host engine, no model. Existing files are never rotated on read. context.select event one of start, resume, switch, compact, input; host can omit query/actionLandscape. Budget limit enforced on engine and host; omit nonmatches, do not enumerate all unselected documents to model. Use matching indexed triggers only for input; portrait + selected actionLandscape for lifecycle. check.list reads existing rule definitions or neutral shipped examples disabled by default on a fresh native store. check.set is a manual user edit, not learnable; T4 owns master switch and last fired outcome per profile. check.evaluate intersects enabledIds with actual enabled rules, pure no writes; host performs at most one settle-time correction. Optional facts of check.evaluate (sent by older hosts) are accepted and ignored. Legacy hook semantics remain separate. Invalid or expensive rules must not trap settlement. Host chooses when to load; descriptions are data, never hooks. Optional sketchBytes (0 to budgetBytes; start, resume, switch and compact only; capability recentSketches 1) reserves that part of the budget for the newest month's last whole lines, returned as one month item after the portrait and action landscape; omitted is true when older lines were left out. hook.evaluate with an ID that is not a shipped hook returns fired null. hook.evaluate brush-rules: facts.document is the landscape or brush that was edited. Optional facts.written (string) is the text the edit wrote: every line it added or changed, whole and as it now stands in the file, joined with newlines. Leave out lines the edit did not change, also when the whole file was written again. It is used only to report lines over 600 characters, so a host may leave out shorter lines; without it that one check is skipped. All facts together stay within 16384 bytes as ASCII JSON; when written does not fit, leave it out. An engine that does not know written ignores it."
 }

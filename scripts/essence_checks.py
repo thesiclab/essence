@@ -144,16 +144,9 @@ def _expire(signum, frame):
     raise _Expired()
 
 
-def _facts(args):
-    facts = args.get('facts', {})
-    if not isinstance(facts, dict) or len(store.encode(facts)) > 16384:
-        _invalid()
-    return facts
-
-
 def evaluate(args):
+    # Older hosts also send `facts`; no rule reads them.
     ids, reply, user = args['enabledIds'], args['reply'], args['userText']
-    facts = _facts(args)
     if (not isinstance(ids, list) or len(ids) > RULE_LIMIT + len(hooks.SHIPPED) or not all(_id(k) for k in ids)
             or not _text(reply, 65536) or not _text(user, 65536)):
         _invalid()
@@ -171,11 +164,7 @@ def evaluate(args):
     previous = signal.signal(signal.SIGALRM, _expire)
     try:
         for key, (rule, public) in rules.items():
-            if key not in selected or not public['enabled']:
-                continue
-            if rule is None:
-                if public['kind'] == 'reply' and (hit := hooks.SHIPPED[key]['judge'](said, facts, reply)):
-                    return {'fired': {'id': key, 'reason': hooks.reason(key, hit)}}
+            if rule is None or key not in selected or not public['enabled']:
                 continue
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -196,10 +185,9 @@ def evaluate(args):
 
 
 def evaluate_action(args):
-    """One shipped action hook against the facts of an action the agent is about to take."""
-    key = args['id']
-    facts = _facts(args)
-    if key not in hooks.SHIPPED or hooks.SHIPPED[key]['kind'] != 'action':
+    """One shipped hook against the facts of an action; an ID that is not shipped fires nothing."""
+    key, facts = args['id'], args['facts']
+    if not _id(key) or not isinstance(facts, dict) or len(store.encode(facts)) > 16384:
         _invalid()
     with store.open_store(args['path']) as root:
         rules, _, _ = _read(root, args['path'])
@@ -207,4 +195,4 @@ def evaluate_action(args):
         if rule is not None or not public or not public['enabled']:
             return {'fired': None}
         hit = hooks.SHIPPED[key]['judge'](facts, root)
-    return {'fired': {'id': key, 'reason': hooks.reason(key, hit, args['path'])} if hit else None}
+    return {'fired': {'id': key, 'reason': hooks.reason(key, hit)} if hit else None}

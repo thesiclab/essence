@@ -11,7 +11,6 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import essence_checks as checks
-import essence_hooks as hooks
 import essence_sketch as sketch
 import essence_store as store
 
@@ -167,73 +166,14 @@ class SketchChecks(unittest.TestCase):
 
 
 class ShippedHooks(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.path = Path(tmp.name).resolve() / 'store'
-        self.args = {'path': str(self.path)}
-        store.create(dict(self.args, scope='personal'))
+    """brush-rules fires on the behaviour, stays silent otherwise, and is off when switched off. Hooks that Essence
+    no longer ships fire nothing and break nothing."""
 
-    def reply(self, text, **facts):
-        ids = list(hooks.SHIPPED)
-        return checks.evaluate(dict(self.args, enabledIds=ids, reply=text, userText='Go on.', facts=facts))['fired']
-
-    def action(self, key, **facts):
-        return checks.evaluate_action(dict(self.args, id=key, facts=facts))['fired']
-
-    def switch(self, key, enabled):
-        listed = checks.list_rules(self.args)
-        checks.set_rule(dict(self.args, id=key, enabled=enabled, baseHash=listed['baseHash']))
-
-    def test_listed_on_by_default_beside_the_examples(self):
-        listed = {r['id']: r for r in checks.list_rules(self.args)['rules']}
-        for key in hooks.SHIPPED:
-            self.assertTrue(listed[key]['enabled'])
-            self.assertTrue(listed[key]['shipped'])
-        self.assertFalse(listed['sign-off']['enabled'])
-
-    def test_restart_claim_fires_only_when_no_restart_happened(self):
-        fired = self.reply("I'm back. The tests pass.", restarted=False)
-        self.assertEqual('restart-claim', fired['id'])
-        self.assertIn("I'm back", fired['reason'])
-        self.assertIsNone(self.reply("I'm back. The tests pass.", restarted=True))
-        self.assertIsNone(self.reply("I'm back. The tests pass."))  # host gave no process fact
-        self.assertIsNone(self.reply('The tests pass.', restarted=False))
-        self.assertIsNone(self.reply('The log says `after the restart`.', restarted=False))
-        self.assertIsNone(self.reply('The pod is back after a restart of the node.', restarted=False))
-
-    def test_restart_claim_switched_off_does_not_fire(self):
-        self.switch('restart-claim', False)
-        self.assertIsNone(self.reply("I'm back.", restarted=False))
-
-    def test_spawn_guard_fires_on_a_held_brief_or_a_doubled_one(self):
-        held = [{'key': 'tasks/brief.md', 'agent': 'Builder'}]
-        fired = self.action('spawn-guard', held=held)
-        self.assertEqual('spawn-guard', fired['id'])
-        self.assertIn('tasks/brief.md (agent Builder is still running)', fired['reason'])
-        self.assertIn('two new agents', self.action('spawn-guard', twice='tasks/brief.md')['reason'])
-        self.assertIsNone(self.action('spawn-guard', held=[]))
-
-    def test_spawn_guard_switched_off_does_not_fire(self):
-        self.switch('spawn-guard', False)
-        self.assertIsNone(self.action('spawn-guard', held=[{'key': 'brief.md', 'agent': 'Builder'}]))
-
-    def test_a_rule_of_the_persons_own_with_the_same_id_replaces_the_shipped_hook(self):
-        config = self.path / 'checks.json'
-        config.write_text(json.dumps({'rules': [{'id': 'restart-claim', 'break': 'never-said'}]}))
-        config.chmod(0o600)
-        self.assertIsNone(self.reply("I'm back.", restarted=False))
-        self.assertIsNone(self.action('spawn-guard'))
-
-    def test_reply_hooks_and_action_hooks_stay_apart(self):
-        with self.assertRaises(store.StoreError):
-            checks.evaluate_action(dict(self.args, id='restart-claim', facts={}))
-        self.assertIsNone(self.reply('Starting it.', held=[{'key': 'brief.md', 'agent': 'Builder'}]))
-
-
-class MoreShippedHooks(unittest.TestCase):
-    """unfinished-work, brush-rules and repo-delete: each fires on the behaviour, stays silent otherwise, and is off
-    when switched off."""
+    # What an older host sends for each hook that is gone.
+    REMOVED = {'restart-claim': {'restarted': False},
+               'spawn-guard': {'held': [{'key': 'brief.md', 'agent': 'Builder'}]},
+               'unfinished-work': {'ended': [{'id': 'Builder', 'status': 'failed'}]},
+               'repo-delete': {'command': 'gh repo delete someone/project --yes'}}
 
     def setUp(self):
         self.addCleanup(os.umask, os.umask(0o077))
@@ -243,9 +183,8 @@ class MoreShippedHooks(unittest.TestCase):
         self.args = {'path': str(self.path)}
         store.create(dict(self.args, scope='personal'))
 
-    def reply(self, text, ended):
-        args = dict(self.args, enabledIds=['unfinished-work'], reply=text, userText='Go on.', facts={'ended': ended})
-        return checks.evaluate(args)['fired']
+    def reply(self, text, *ids, **facts):
+        return checks.evaluate(dict(self.args, enabledIds=list(ids), reply=text, userText='Go on.', facts=facts))['fired']
 
     def action(self, key, **facts):
         return checks.evaluate_action(dict(self.args, id=key, facts=facts))['fired']
@@ -259,58 +198,36 @@ class MoreShippedHooks(unittest.TestCase):
         target.parent.mkdir(exist_ok=True)
         target.write_text(text)
 
-    def test_listed_as_shipped_hooks_on_by_default(self):
-        listed = {r['id']: r for r in checks.list_rules(self.args)['rules']}
-        self.assertEqual('reply', listed['unfinished-work']['kind'])
-        self.assertEqual('action', listed['brush-rules']['kind'])
-        self.assertEqual('action', listed['repo-delete']['kind'])
-        self.assertTrue(all(listed[k]['enabled'] for k in ('unfinished-work', 'brush-rules', 'repo-delete')))
+    def shipped(self):
+        return [(r['id'], r['kind'], r['enabled']) for r in checks.list_rules(self.args)['rules'] if r.get('shipped')]
 
-    def ended(self, text, **work):
-        return self.reply(text, [{'id': k.replace('_', '-'), 'status': v} for k, v in work.items()])
+    def test_only_brush_rules_is_listed_and_on_by_default(self):
+        self.assertEqual([('brush-rules', 'action', True)], self.shipped())
 
-    def test_unfinished_work_accepts_named_work_in_ordinary_words(self):
-        for text, work in (
-                ('Scout found three callers.', {'Scout': 'completed'}),
-                ("The scout's report says three callers use it.", {'Scout': 'completed'}),
-                ("Scout is back with the list; it's ready.", {'Scout': 'completed'}),
-                ('Builder crashed, so the parser still needs work.', {'Builder': 'failed'}),
-                ('I stopped Builder because you asked me to drop it.', {'Builder': 'cancelled'}),
-                ('Builder failed halfway; I will restart it after lunch.', {'Builder': 'failed'}),
-                ('The builder ran out of time before it reached the tests.', {'Builder': 'failed'}),
-                ('Builder finished the parser but died before the tests.', {'Builder': 'failed'}),
-                ('Builder was cancelled, as you wanted.', {'Builder': 'cancelled'}),
-                ('We no longer need Builder, so I ended it.', {'Builder': 'cancelled'}),
-                ('`npm-build` exited with code 1: a missing import.', {'npm_build': 'failed'}),
-                ('Scout counted three callers, all in the client.', {'Scout': 'completed'}),
-                ('According to Scout, nothing else uses this function.', {'Scout': 'completed'}),
-                ('Scout and Reader agree: the setting is unused.', {'Scout': 'completed', 'Reader': 'completed'}),
-                ('Both agents are back: three callers.', {'Scout': 'completed', 'Reader': 'completed'}),
-                ('Scout has the list. Builder hit an error on line 40, so the parser is untouched.',
-                 {'Scout': 'completed', 'Builder': 'failed'})):
-            with self.subTest(text=text):
-                self.assertIsNone(self.ended(text, **work))
+    def test_an_older_host_may_still_ask_for_a_removed_hook(self):
+        for key, facts in self.REMOVED.items():
+            with self.subTest(hook=key):
+                self.assertIsNone(self.action(key, **facts))
+                self.assertIsNone(self.reply("I'm back. Next step.", key, 'brush-rules', **facts))
+        self.switch('sign-off', True)  # the facts do not get in the way of the person's rules
+        facts = {**self.REMOVED['restart-claim'], **self.REMOVED['unfinished-work']}
+        self.assertEqual('sign-off', self.reply("I'm back. Good night!", 'sign-off', **facts)['id'])
 
-    def test_unfinished_work_fires_when_ended_work_is_left_out(self):
-        for text, work, hit in (
-                ('The parser work goes on tomorrow.', {'Builder': 'failed'}, 'Builder (failed) not named'),
-                ('All agents are done.', {'Builder': 'failed'}, 'Builder (failed) not named'),
-                ('Here is the plan for the docs.', {'Builder': 'cancelled'}, 'Builder (cancelled) not named'),
-                ('Scout found three callers.', {'Scout': 'completed', 'Builder': 'failed'},
-                 ': Builder (failed) not named'),
-                ('The rebuilder is fine.', {'Builder': 'failed'}, 'Builder (failed) not named'),
-                ('Builder-2 is running.', {'Builder': 'failed'}, 'Builder (failed) not named'),
-                ('Next I will open the PR.', {'npm_build': 'failed'}, 'npm-build (failed) not named')):
-            with self.subTest(text=text):
-                fired = self.ended(text, **work)
-                self.assertEqual('unfinished-work', fired['id'])
-                self.assertIn(hit, fired['reason'])
+    def test_a_saved_switch_for_a_removed_hook_is_harmless(self):
+        for value in (True, False):
+            with self.subTest(value=value):
+                self.write('.essence-check-switches.json', json.dumps(dict.fromkeys(self.REMOVED, value)))
+                self.assertEqual([('brush-rules', 'action', True)], self.shipped())
+                self.assertIsNone(self.reply('Next step.', 'sign-off'))
+                self.assertIn('No Triggers: line', self.tea('Triggers: tea, kettle\n', ''))
+                self.switch('brush-rules', False)
+                self.assertEqual([('brush-rules', 'action', False)], self.shipped())
 
-    def test_unfinished_work_stays_silent_with_nothing_ended_or_switched_off(self):
-        self.assertIsNone(self.reply('Here is the plan.', []))
-        self.assertIsNone(self.reply('Here is the plan.', [{'id': 'Builder', 'status': 'running'}]))
-        self.switch('unfinished-work', False)
-        self.assertIsNone(self.reply('Here is the plan.', [{'id': 'Builder', 'status': 'failed'}]))
+    def test_a_rule_of_the_persons_own_may_use_any_hook_id(self):
+        self.write('checks.json', json.dumps({'rules': [{'id': 'brush-rules', 'break': 'never-said'},
+                                                        {'id': 'repo-delete', 'break': 'banana'}]}))
+        self.assertIsNone(self.tea('Triggers: tea, kettle\n', ''))  # it replaces the shipped hook
+        self.assertEqual('repo-delete', self.reply('A banana.', 'brush-rules', 'repo-delete')['id'])
 
     def brushes(self):
         rules = {'rules': [{'name': 'kettle', 'platform': 'Kettlecloud', 'words_any_case': ['kettlecloud'],
@@ -390,25 +307,3 @@ class MoreShippedHooks(unittest.TestCase):
         self.brushes()
         self.assertIsNone(self.tea('Brushes: none', 'Brushes: kettle-login'))
         self.assertIsNone(self.action('brush-rules', document='brush:kettle-login'))
-
-    def test_repo_delete_blocks_every_owner_until_the_person_allows_one(self):
-        for command in ('gh repo delete someone/project --yes', 'gh repo delete --yes',
-                        'gh api -X DELETE repos/someone/project', 'cd x && sudo gh repo delete $OWNER/project',
-                        'curl -X DELETE https://api.github.com/repos/someone/project', 'bash -c "gh repo delete a/b"'):
-            with self.subTest(command=command):
-                fired = self.action('repo-delete', command=command)
-                self.assertEqual('repo-delete', fired['id'])
-                self.assertIn('repo-delete.json', fired['reason'])
-                self.assertIn(str(self.path), fired['reason'])
-        self.write('repo-delete.json', json.dumps({'allowed_owners': ['Someone']}))
-        self.assertIsNone(self.action('repo-delete', command='gh repo delete someone/project --yes'))
-        self.assertIn("owner 'other'", self.action('repo-delete', command='gh repo delete other/x')['reason'])
-
-    def test_repo_delete_silent_on_other_commands_and_when_switched_off(self):
-        for command in ('gh repo view someone/project', 'gh api -X DELETE repos/someone/project/git/refs/heads/x',
-                        'echo "gh repo delete someone/project"', "grep 'gh repo delete' notes.txt",
-                        'git commit -m "gh repo delete a/b"', 'rm -rf build && git branch --delete old'):
-            with self.subTest(command=command):
-                self.assertIsNone(self.action('repo-delete', command=command))
-        self.switch('repo-delete', False)
-        self.assertIsNone(self.action('repo-delete', command='gh repo delete someone/project --yes'))
