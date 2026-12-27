@@ -183,8 +183,7 @@ def landing(root, snapshot, outcome):
         data = after.encode()
         if document == 'portrait':
             files['portrait'] = (snapshot.text.encode(), data)
-            files['digest'] = (snapshot.stamp, (schema.digest(data) + '  portrait.md\n').encode())
-            expected.update(portrait=snapshot.identities['portrait'], digest=snapshot.identities['digest'])
+            expected['portrait'] = snapshot.identities['portrait']
             continue
         files[document] = (None if before is None else before.encode(), data)
         expected[document] = snapshot.identities.get(document)
@@ -453,10 +452,8 @@ def decide(args, kind):
             if not edits:
                 conflict('These facts are already in memory.')
             _, after = learning.render(snapshot, edits, known).changes['portrait']
-            data = after.encode()
-            files['portrait'] = (snapshot.text.encode(), data)
-            files['digest'] = (snapshot.stamp, (schema.digest(data) + '  portrait.md\n').encode())
-            expected.update(portrait=snapshot.identities['portrait'], digest=snapshot.identities['digest'])
+            files['portrait'] = (snapshot.text.encode(), after.encode())
+            expected['portrait'] = snapshot.identities['portrait']
         elif kind == 'approve' and r.get('schemaVersion', 1) == learning.VERSION:
             snapshot, outcome, _, known = proposal.validated_v2(root, proposal_args(r))
             files, expected = landing(root, snapshot, outcome)
@@ -464,8 +461,7 @@ def decide(args, kind):
             snapshot, edits, after = proposal.validated(root, proposal_args(r))
             expected = snapshot.identities
             if edits:
-                stamp = (schema.digest(after)+'  portrait.md\n').encode()
-                files = {'portrait': (snapshot.text.encode(), after), 'digest': (snapshot.stamp, stamp)}
+                files = {'portrait': (snapshot.text.encode(), after)}
         event = dict(kind=kind, transactionId=opaque(), proposalId=r['proposalId'])
         journal.commit(root, db, identity, h.names, event, files, expected)
         if known is not None and r['edits']:
@@ -503,13 +499,15 @@ def undo(args, preview):
         tx = h.lookup(h.decisions, args['transactionId'])
         if tx['kind'] != 'approve' or not tx['files'] or tx['transactionId'] in h.undone:
             conflict('This transaction has no changes available to undo.')
-        if any(h.last_writer[k] != tx['transactionId'] for k in tx['files']):
+        # Records of Essence 4.0.0 and earlier also hold the checksum file. Undo leaves that file as it is.
+        kinds = [k for k in tx['files'] if k != 'digest']
+        if any(h.last_writer[k] != tx['transactionId'] for k in kinds):
             conflict('A later transaction touched these files. Its changes cannot be undone by this transaction.')
-        expected = {k: images[1] for k, images in tx['images'].items()}
+        expected = {k: tx['images'][k][1] for k in kinds}
         journal.check_roots(root, expected)
         files = {}
-        for kind, pair in tx['files'].items():
-            before, after = (journal.load_blob(db, key, kind) for key in pair)
+        for kind in kinds:
+            before, after = (journal.load_blob(db, key, kind) for key in tx['files'][kind])
             files[kind] = (after, before)
         if preview:
             return {'transactionId': args['transactionId'], 'changes': changes(h.proposals[tx['proposalId']], True)}

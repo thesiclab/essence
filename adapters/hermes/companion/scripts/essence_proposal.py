@@ -10,6 +10,7 @@ import essence_proposal_schema as schema
 
 COMMON = ('path', 'source', 'model')
 OPTIONAL = ('targets', 'schemaVersion', 'facts', 'cards', 'actionLandscape')
+# Essence 4.0.0 and earlier kept a checksum file beside the portrait. Only their records still name it.
 DIGEST = 'portrait.md.sha256'
 DOCUMENT = 'portrait.md'
 
@@ -133,7 +134,6 @@ def base(fd, args, targets):
     raw, portrait_id = image(fd, DOCUMENT, schema.MAX_PORTRAIT)
     if raw is None:
         unsafe()
-    stamp, digest_id = image(fd, DIGEST, 256)
     st = os.fstat(fd)
     identity = [meta['storeId'], st.st_dev, st.st_ino]
     if version(args) == learning.VERSION:
@@ -145,12 +145,7 @@ def base(fd, args, targets):
     else:
         extra = {}
         snapshot = schema.Snapshot(raw, identity, args, targets)
-    snapshot.identities = {'portrait': portrait_id, 'digest': digest_id, **extra}
-    snapshot.stamp = stamp
-    if stamp is not None and stamp.rstrip(b'\n') not in (
-            snapshot.base.encode(), (snapshot.base + '  portrait.md').encode(),
-            (snapshot.base + ' *portrait.md').encode()):
-        raise StoreError('conflict', 'The portrait does not match its recorded digest.')
+    snapshot.identities = {'portrait': portrait_id, **extra}
     return snapshot
 
 
@@ -159,7 +154,12 @@ def bound(fd, args):
     token = args['snapshotId']
     schema.require(isinstance(token, str) and len(token) == 64 and all(c in '0123456789abcdef' for c in token))
     snapshot.bind(token[:32])
-    if snapshot.id != args['snapshotId']:
+    if snapshot.id != token:
+        # A proposal prepared by Essence 4.0.0 or earlier also bound the identity of the checksum file.
+        # It stays in the snapshot: a facts run binds the same ID again from its messages.
+        snapshot.identities['digest'] = image(fd, DIGEST, 256)[1]
+        snapshot.bind(token[:32])
+    if snapshot.id != token:
         raise StoreError('conflict', 'The proposal no longer matches its source or store snapshot.')
     return snapshot
 

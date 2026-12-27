@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """essence-scan: looks at what a synthesis run ADDED to the portrait and the landscapes, and says whether any added
 line looks planted. The synthesis reads a conversation that includes text from web pages, files and other machines.
-A page can carry a sentence written to end up in an agent's memory. The checksum cannot catch that, because the
-synthesis itself would be the one writing it. This scan is the second look.
+A page can carry a sentence written to end up in an agent's memory. This scan is the second look.
 
   essence-scan.py --kind portrait|landscape BEFORE AFTER [--known-hosts FILE ...]
 

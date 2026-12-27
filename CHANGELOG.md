@@ -4,9 +4,11 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-26
+
 ### Removed
 
-- The portrait checksum check. Session start no longer compares the portrait with `portrait.md.sha256` or prints a note about it, and Essence no longer writes that file (#138).
+- **Breaking:** The portrait checksum check. Session start no longer compares the portrait with `portrait.md.sha256` or prints a note about it, and Essence no longer writes that file (#138).
   - An old `portrait.md.sha256` can stay in your store. Essence no longer compares it with the portrait, and never changes or deletes it, except to put it back when it restores an interrupted change from an older version.
   - You can still approve a waiting change and undo a saved change from an older version.
   - Finish waiting or interrupted changes from Essence 4.0.0 or older before you delete `portrait.md.sha256`. If the file is created, changed or deleted before then, Essence can refuse the waiting change, or fail to restore the interrupted one.
