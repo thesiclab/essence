@@ -224,7 +224,8 @@ class ScanTest(unittest.TestCase):
                            ("_https://example.org_", "example.org"), ("https://me@New.example/x", "new.example"),
                            ("[x](https://example.org:pw@new.example:80).", "new.example")):
             self.assertEqual(self.s.hosts(link), {host}, link)
-        for link in ("https://example.org\\@new.example/", "https://example.org&#64;new.example/", "https://example.orgé.example/"):
+        for link in ("https://example.org\\@new.example/", "https://example.org&#64;new.example/", "https://example.orgé.example/",
+                     "https://[2001:db8::1]/"):
             self.assertEqual(self.kinds(f"- See {link}\n"), ["new-host"], link)
 
     def test_more_secret_shapes(self):

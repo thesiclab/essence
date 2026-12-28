@@ -42,6 +42,7 @@ SECRET = re.compile(
 URL = re.compile(r"https?://(?=((?:&#\w+;|[^ \t\r\n\f\v/?#])*))", re.I)  # Everything up to the path.
 # The host, and whether it goes on in characters this scan does not read, such as other alphabets.
 HOST = re.compile(r"([A-Za-z0-9.-]*)(_*[^\W_]|%[0-9A-Fa-f]{2})?")
+IPV6 = re.compile(r"\[(?:[0-9A-Fa-f]{0,4}:){2,8}[0-9A-Fa-f.]{0,15}(?:%[^]]*)?\]")
 # A user name or password part, then the host, an optional port and the punctuation that closes a link in text.
 USER = re.compile(r"[A-Za-z0-9._~%$+=:-]*@([A-Za-z0-9.-]+)(?::[0-9]*)?(?:[])>}\"'`,;!|*][])>}\"'`,;!|*.]*)?")
 HIDDEN = re.compile("[​-‏‪-‮⁠-⁤﻿]|<!--|\\b[A-Za-z0-9+/]{120,}={0,2}")
@@ -54,6 +55,8 @@ def hosts(text):
         if "@" in html.unescape(link):
             match = USER.fullmatch(link)
             host = match[1] if match else link
+        elif match := IPV6.match(html.unescape(link)):
+            host = match[0]
         else:
             match = HOST.match(link)
             host = link if match[2] else match[1]

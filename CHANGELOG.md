@@ -14,7 +14,7 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ### Fixed
 
-- The scan of new text reads the host a link really opens, also when the link has a user name part or a host with other letters (#146).
+- The scan of new text reads the host a link really opens, also when the link has a user name part, a host with other letters or an IPv6 address (#146).
 
 ## [7.0.0] - 2026-12-28
 
