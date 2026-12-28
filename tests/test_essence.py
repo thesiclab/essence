@@ -424,6 +424,50 @@ case "$*" in *"$ESSENCE_DIR/portrait.md"*)
         texts = [read(os.path.join(folder, name)) for folder, _, names in os.walk(self.dir) for name in names]
         self.assertTrue(any("The late edit." in text for text in texts))
         self.assertIn(self.original, texts)   # the portrait from before the run is still there too
+        self.assertNotIn("were put back as they were", self.read("last-synthesis.log"))   # the late edit stayed live
+
+    def fail_after_the_run(self, tool):
+        path = os.path.join(self.tmp, "bin", tool)
+        with open(path, "w") as f:
+            f.write(f'#!/bin/sh\n[ ! -e "$HOME/prompt.txt" ] || exit 1\nexec {shutil.which(tool)} "$@"\n')
+        os.chmod(path, 0o755)
+
+    def check_put_back_without_rejected(self):
+        pond = "# Pond\n\nTriggers: frog\n"
+        self.write("portrait.md", read(ELEVEN))
+        self.write("landscapes/pond.md", pond)
+        r = self.run_synth("person")
+        self.assertEqual(self.status()["verdict"], "the portrait was changed", r.stderr)
+        self.assertEqual(self.read("portrait.md"), read(ELEVEN))
+        self.assertEqual(self.read("landscapes/orchard.md"), self.LANDSCAPE)
+        self.assertEqual(self.read("landscapes/pond.md"), pond)
+        self.assertIn("### 5. LESSONS\n- The person's own lesson.\n", self.kept("portrait.md"))
+        self.assertIn("- The person's own pond line.\n", self.kept("landscapes/pond.md"))
+        self.assertIn("were put back as they were", self.read("last-synthesis.log"))
+
+    def test_a_rejected_run_is_undone_when_rejected_is_a_file(self):
+        self.write("rejected", "a file\n")
+        self.check_put_back_without_rejected()
+        self.assertEqual(self.read("rejected"), "a file\n")
+
+    @unittest.skipIf(os.geteuid() == 0, "a read-only folder does not stop root")
+    def test_a_rejected_run_is_undone_when_rejected_is_read_only(self):
+        os.mkdir(os.path.join(self.dir, "rejected"), 0o500)
+        self.check_put_back_without_rejected()
+
+    def test_a_rejected_run_is_undone_when_mkdir_fails(self):
+        self.fail_after_the_run("mkdir")
+        self.check_put_back_without_rejected()
+
+    def test_the_old_text_is_kept_when_it_cannot_be_put_back(self):
+        self.fail_after_the_run("mv")
+        r = self.run_synth("portrait")
+        log = self.read("last-synthesis.log")
+        for name, old in (("portrait.md", self.original), ("landscapes/orchard.md", self.LANDSCAPE)):
+            found = re.search(rf"{re.escape(name)} could not be put back; the version from before the run is (\S+)", log)
+            self.assertTrue(found, log + r.stderr)
+            self.assertEqual(self.read(found[1]), old)
+        self.assertNotIn("were put back as they were", log)
 
     def test_stories_are_never_edited(self):
         for before in ("# Stories\n", None):

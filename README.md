@@ -287,7 +287,7 @@ The PreCompact and SessionEnd hooks run `hooks/essence-synthesize.sh`. The hook 
    - the portrait changed,
    - an added line looks planted (see [Guarding the memory itself](#guarding-the-memory-itself)).
 
-   A changed stroke, brush or `stories.md` is always put back. Every version it replaces is kept in `rejected/<time>/`, in case the person edited the file during the run. The log names each one.
+   A changed stroke, brush or `stories.md` is always put back. Every version it replaces is kept in `rejected/<time>/`, or in `run/` when that folder cannot be written, in case the person edited the file during the run. The log names each one.
 7. If the run passes, the supervisor records how far the transcript was read and deletes the slice.
 
 Synthesis never changes the portrait, whether it holds the Identity alone or all eleven sections.

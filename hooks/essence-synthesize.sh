@@ -14,7 +14,8 @@
 #      work shows in the slice. It never changes the portrait.
 #   5. A supervisor waits for it, checks that the portrait is untouched and scans what was added (if not
 #      clean: puts the saved copies back), records how far the transcript was read, and deletes the slice.
-#      Every version it replaces is kept in rejected/<time>/: the person may have edited it during the run.
+#      Every version it replaces is kept in rejected/<time>/ (in run/ if that fails): the person may have edited it
+#      during the run.
 # The hook returns at once; steps 4 and 5 run in the background.
 #
 # --dry   work on a COPY of the essence folder (printed), change nothing real, record nothing.
@@ -279,39 +280,57 @@ done
 private_edit "$LOG"
 trap - EXIT INT TERM HUP
 
+# keep FILE NAME: move FILE to rejected/<time>/NAME, or into run/ (no new folder needed) if that fails. KEPT is the new path.
+keep() {
+  KEPT="$REJECTED/$2"
+  mkdir -p "$(dirname "$KEPT")" && mv -- "$1" "$KEPT" && return 0
+  KEPT="$RUN_DIR/rejected-$TS-${2//\//-}"
+  mv -- "$1" "$KEPT"
+}
+
+KEEP_COPIES=0   # 1: a saved copy is the only one left of the old text, so the copies are not deleted
+not_put_back() {   # not_put_back NAME COPY
+  if [ -e "$2" ]; then
+    KEEP_COPIES=1
+    echo "Essence: $1 could not be put back; the version from before the run is ${2#"$ESSENCE_DIR"/}" >> "$LOG"
+  else echo "Essence: $1 could not be moved away; it did not exist before the run" >> "$LOG"
+  fi
+}
+
 # put_back FILE COPY: FILE is again what COPY holds, or gone if there is no COPY. The version it replaces is kept.
+# Fails, with the reason in the log, if FILE is not back.
 put_back() {
   local file="$1" copy="$2" name="${1#"$ESSENCE_DIR"/}"
   [ -e "$file" ] || [ -e "$copy" ] || return 0
   cmp -s "$file" "$copy" && return 0
   if [ -e "$file" ]; then
     # Move it, so an edit saved up to this moment goes along.
-    if ! { mkdir -p "$(dirname "$REJECTED/$name")" && mv -- "$file" "$REJECTED/$name"; }; then
-      echo "Essence: $name could not be put back" >> "$LOG"; return 0
-    fi
-    private_edit "$REJECTED/$name" || true
-    echo "Essence: the changed $name was kept as ${REJECTED#"$ESSENCE_DIR"/}/$name" >> "$LOG"
+    keep "$file" "$name" || { not_put_back "$name" "$copy"; return 1; }
+    private_edit "$KEPT" || true
+    echo "Essence: the changed $name was kept as ${KEPT#"$ESSENCE_DIR"/}" >> "$LOG"
   fi
   [ -e "$copy" ] || return 0
   # ln never replaces a file: one saved since the move stays.
   if ln -- "$copy" "$file" 2>/dev/null; then rm -f -- "$copy"
   elif [ -e "$file" ]; then
-    { mkdir -p "$(dirname "$REJECTED/$name")" && mv -- "$copy" "$REJECTED/$name.before"; } || return 0
-    echo "Essence: $name was saved again meanwhile and stays; the version from before the run is ${REJECTED#"$ESSENCE_DIR"/}/$name.before" >> "$LOG"
-  else private_copy "$file" "$copy" || echo "Essence: $name could not be put back" >> "$LOG"
+    keep "$copy" "$name.before" || { KEPT="$copy"; KEEP_COPIES=1; }
+    echo "Essence: $name was saved again meanwhile and stays; the version from before the run is ${KEPT#"$ESSENCE_DIR"/}" >> "$LOG"
+    return 1
+  else private_copy "$file" "$copy" || { not_put_back "$name" "$copy"; return 1; }
   fi
 }
 
 put_back_folder() {   # put_back_folder FOLDER COPIES
-  local f
+  local f rc=0
   for f in "$1"/*.md "$2"/*.md; do
-    if [ -f "$f" ]; then put_back "$1/${f##*/}" "$2/${f##*/}"; fi
+    if [ -f "$f" ]; then put_back "$1/${f##*/}" "$2/${f##*/}" || rc=1; fi
   done
+  return "$rc"
 }
 
 supervise() {
   trap 'rm -f "$LOCK"; exit 130' INT TERM HUP
-  local rc=0 verdict=ok
+  local rc=0 verdict=ok undone
   echo "$BASHPID" > "$LOCK"                 # the lock now belongs to this supervisor, which outlives the hook
   # --setting-sources project,local: the agent runs WITHOUT the user's hooks. With them, the formatter hook
   # rewrote every *quote* in the portrait to _quote_ after the first Edit (seen in a dry run).
@@ -332,29 +351,36 @@ supervise() {
     done
   fi
   if [ -d "$STROKE_DIR" ] && ! diff -rq "$STROKES_BEFORE" "$STROKE_DIR" >/dev/null 2>&1; then
-    put_back_folder "$STROKE_DIR" "$STROKES_BEFORE"
-    echo "Essence: the run changed a stroke; strokes are never edited by synthesis: that change was undone" >> "$LOG"
+    undone="that change was undone"
+    put_back_folder "$STROKE_DIR" "$STROKES_BEFORE" || undone="not every change was undone, see above"
+    echo "Essence: the run changed a stroke; strokes are never edited by synthesis: $undone" >> "$LOG"
   fi
   if [ -d "$BRUSH_DIR" ] && ! diff -rq "$BRUSHES_BEFORE" "$BRUSH_DIR" >/dev/null 2>&1; then
-    put_back_folder "$BRUSH_DIR" "$BRUSHES_BEFORE"
-    echo "Essence: the run changed a brush; brushes are never edited by synthesis: that change was undone" >> "$LOG"
+    undone="that change was undone"
+    put_back_folder "$BRUSH_DIR" "$BRUSHES_BEFORE" || undone="not every change was undone, see above"
+    echo "Essence: the run changed a brush; brushes are never edited by synthesis: $undone" >> "$LOG"
   fi
   if { [ -f "$STORIES" ] || [ -f "$STORIES_BEFORE" ]; } && ! cmp -s "$STORIES_BEFORE" "$STORIES"; then
-    put_back "$STORIES" "$STORIES_BEFORE"
-    echo "Essence: the run changed stories.md; stories are never edited by synthesis: that change was undone" >> "$LOG"
+    undone="that change was undone"
+    put_back "$STORIES" "$STORIES_BEFORE" || undone="not every change was undone, see above"
+    echo "Essence: the run changed stories.md; stories are never edited by synthesis: $undone" >> "$LOG"
   fi
   if [ "$verdict" != ok ]; then
-    put_back "$PORTRAIT" "$BEFORE"
-    for f in "$LAND_BEFORE"/*.md; do put_back "$LAND_DIR/${f##*/}" "$f"; done
-    echo "Essence: RUN REJECTED ($verdict). The portrait and the landscapes were put back as they were." >> "$LOG"
+    undone="The portrait and the landscapes were put back as they were."
+    put_back "$PORTRAIT" "$BEFORE" || undone="Not every file was put back, see above."
+    for f in "$LAND_BEFORE"/*.md; do
+      put_back "$LAND_DIR/${f##*/}" "$f" || undone="Not every file was put back, see above."
+    done
+    echo "Essence: RUN REJECTED ($verdict). $undone" >> "$LOG"
   else
     for f in "$LAND_DIR"/*.md; do
       [ -e "$f" ] || continue
       cmp -s "$f" "$LAND_BEFORE/$(basename "$f")" 2>/dev/null && continue
       if [ "$(stat -c %s "$f")" -gt "$LANDSCAPE_MAX" ] && [ -e "$LAND_BEFORE/$(basename "$f")" ] \
          && [ "$(stat -c %s "$f")" -gt "$(stat -c %s "$LAND_BEFORE/$(basename "$f")")" ]; then
-        put_back "$f" "$LAND_BEFORE/$(basename "$f")"
-        echo "Essence: landscape $(basename "$f") would grow past its cap ($LANDSCAPE_MAX bytes): that edit was undone" >> "$LOG"
+        undone="that edit was undone"
+        put_back "$f" "$LAND_BEFORE/$(basename "$f")" || undone="that edit was not undone, see above"
+        echo "Essence: landscape $(basename "$f") would grow past its cap ($LANDSCAPE_MAX bytes): $undone" >> "$LOG"
       else
         private_edit "$f"
         echo "Essence: landscape changed: $(basename "$f")" >> "$LOG"
@@ -377,7 +403,8 @@ os.replace(tmp, p)
 PY
     fi
   fi
-  rm -f "$SLICE" "$BEFORE" "$STORIES_BEFORE"; rm -rf "$LAND_BEFORE" "$STROKES_BEFORE" "$BRUSHES_BEFORE"
+  rm -f "$SLICE"
+  [ "$KEEP_COPIES" = 1 ] || rm -rf "$BEFORE" "$STORIES_BEFORE" "$LAND_BEFORE" "$STROKES_BEFORE" "$BRUSHES_BEFORE"
   printf '{"finished":"%s","run":"%s","agent_exit":%s,"verdict":"%s","dry":%s}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TS" "$rc" "$verdict" "$([ "$DRY" = 1 ] && echo true || echo false)" > "$STATUS"
   private_edit "$STATUS"
