@@ -11,6 +11,7 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
   - What only adds is saved at once. A change to a card or line that is already there waits for `/essence approve`.
   - A message that starts with "remember this" becomes a card instead of an entry in Hermes's `MEMORY.md`. When no landscape matches, it is not saved and the agent is told so with the next message. Entries already in `MEMORY.md` stay there.
   - A suggestion that still waits to change the portrait can only be rejected. To keep it, add the line to the portrait file yourself.
+  - A new Hermes agent starts with a blank Identity and writes its own, as before. This is unlike a new store in 6.0.0, which starts with the Identity in `templates/portrait.md`. Existing agents keep theirs.
 
 ### Added
 

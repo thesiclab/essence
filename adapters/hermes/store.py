@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from threading import RLock
 
 VERSION = "6.0.0"
@@ -23,6 +24,7 @@ MATCH_LEAST = 512
 # Portrait sections Essence 5 and earlier learned into: communication, active context, lessons.
 LEARNED_SECTIONS = ("2", "4", "5")
 SECTION = re.compile(r"(?m)^### (\d+)\.[^\n]*\n")
+FIRST = re.compile(r"(?m)^### 1\. IDENTITY[ \t]*\r?\n")
 IDENTITY = re.compile(r"### 1\. IDENTITY[^\n]*\n(.*)", re.S)
 KINDS = ("portrait", "landscape", "cards", "history", "stroke", "brush", "month")
 
@@ -83,10 +85,29 @@ class Store:
         self._lists = engine.get("capabilities", {}).get("landscapeList") == 1
         inventory = self._request("store.inspect", path=self.path)
         if inventory["kind"] == "missing":
-            self._request("store.create", path=self.path, scope=self._scope)
+            self._create()
         elif inventory["kind"] != "native" or not inventory["writable"]:
             raise EssenceError("Essence needs a writable native store in this Hermes home.")
         self._ready = True
+
+    def _create(self):
+        """A new store starts with an empty Identity, because the agent writes its own. The starter text is taken out
+        before the store gets its place, so a failure leaves no store behind and the next call tries again."""
+        final = Path(self.path)
+        try:
+            starter = (self._entry.parents[1] / "templates" / "portrait.md").read_text(encoding="utf-8")
+            with TemporaryDirectory(prefix=".essence-new-", dir=final.parent) as folder:
+                fresh = str(Path(folder) / final.name)
+                self._request("store.create", path=fresh, scope=self._scope)
+                page = self._request("browse.read", path=fresh, id="portrait")
+                heading = FIRST.search(page["text"])
+                if page["text"] != starter or heading is None:
+                    raise EssenceError("The new store does not hold the starter portrait. No store was created.")
+                self._request("browse.edit", path=fresh, id="portrait", baseHash=page["baseHash"],
+                              text=starter[:heading.end()])
+                Path(fresh).rename(final)
+        except OSError:
+            raise EssenceError("The new Essence store could not be put in place.", "store.create", "io_error") from None
 
     def _request(self, op, **args):
         request = {"v": 1, "id": op, "op": op, "args": args}
@@ -132,11 +153,14 @@ class Store:
                     raise EssenceError("The portrait changed. Read it again before editing.")
                 cursor = page["nextCursor"]
             portrait = "".join(pages)
-            first = re.search(r"(?m)^### 1\. IDENTITY[ \t]*\r?\n", portrait)
+            first = FIRST.search(portrait)
             second = re.search(r"(?m)^### 2\. COMMUNICATION[ \t]*\r?\n", portrait)
-            if first is None or second is None:
+            # A portrait holds the Identity alone, or all eleven sections.
+            alone = len(SECTION.findall(portrait)) == 1
+            if first is None or second is None and not alone:
                 raise EssenceError("The portrait does not have the canonical Identity headings.")
-            updated = f"{portrait[:first.end()]}\n{text.strip()}\n\n{portrait[second.start():]}"
+            rest = f"\n{portrait[second.start():]}" if second else ""
+            updated = f"{portrait[:first.end()]}\n{text.strip()}\n{rest}"
             return self.call("browse.edit", id="portrait", baseHash=revision, text=updated)
 
     def select(self, event, budget, **args):

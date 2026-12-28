@@ -248,15 +248,58 @@ class NativeEssence(unittest.TestCase):
         plugin.settle("s1", "turn", completed=True)
         self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
 
-    def test_identity_edit_preserves_the_remaining_portrait(self):
+    def home_with(self, portrait):
+        """An agent whose store already exists and holds this portrait."""
+        old = self.agent("atlas")
+        old.store.read("portrait")
+        file = Path(old.store.path) / "portrait.md"
+        file.write_bytes(portrait.encode())
+        provider = essence.Essence({}, hosted=False)
+        provider.initialize("s1", hermes_home=self.root / "atlas")
+        return provider, file
+
+    def test_a_new_store_starts_with_an_empty_identity_the_agent_can_write(self):
         plugin = self.agent("atlas")
-        original = plugin.store.read("portrait")["text"].split("### 2. COMMUNICATION", 1)[1]
+        self.assertIn("is still empty", plugin.remember("s1", "hi", is_first_turn=True))
+        file = Path(plugin.store.path) / "portrait.md"
+        self.assertEqual(file.read_text(), "## Essence Portrait\n\n### 1. IDENTITY\n")
         self.set_identity(plugin, "I am Atlas.")
         self.set_identity(plugin, "I am Finch.")
-        updated = plugin.store.read("portrait")["text"]
-        self.assertIn("I am Finch.", updated)
-        self.assertNotIn("I am Atlas.", updated)
-        self.assertEqual(updated.split("### 2. COMMUNICATION", 1)[1], original)
+        self.assertEqual(file.read_text(), "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Finch.\n")
+        self.assertEqual([item.name for item in (self.root / "atlas").iterdir()], ["essence"])
+
+    def test_an_existing_portrait_is_untouched_until_the_agent_writes_its_identity(self):
+        eleven = SAVED["portrait"]
+        alone = "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n"
+        starter = (PLUGIN / "companion" / "templates" / "portrait.md").read_text()
+        for portrait in (eleven, eleven.replace("\n", "\r\n"), alone, starter):
+            with self.subTest(portrait=portrait[:60]):
+                plugin, file = self.home_with(portrait)
+                plugin.remember("s1", "hi", is_first_turn=True)
+                self.assertEqual(file.read_bytes(), portrait.encode())
+                self.set_identity(plugin, "I am Finch.")
+                updated = file.read_bytes().decode()
+                self.assertIn("I am Finch.", updated)
+                self.assertNotIn("I am Juniper.", updated)
+                self.assertEqual(updated.partition("### 2.")[2], portrait.partition("### 2.")[2])
+                shutil.rmtree(self.root / "atlas")
+
+    def test_a_new_store_whose_identity_cannot_be_emptied_is_reported_and_tried_again(self):
+        plugin = self.agent("atlas")
+        request = plugin.store._request
+
+        def failing(op, **args):
+            if op == "browse.edit":
+                raise essence.EssenceError("The disk is full.", op, "io_error")
+            return request(op, **args)
+
+        with patch.object(plugin.store, "_request", failing):
+            with self.assertLogs(essence.log, level="WARNING") as logs:
+                self.assertEqual(plugin.remember("s1", "hi", is_first_turn=True), "")
+            self.assertIn("The disk is full.", logs.output[0])
+            self.assertEqual(self.tool(plugin, "essence_read"), {"error": "The disk is full."})
+        self.assertEqual(list((self.root / "atlas").iterdir()), [])
+        self.assertIn("is still empty", plugin.remember("s1", "hi", is_first_turn=True))
 
     def test_a_fact_becomes_a_card_once_and_is_undone_with_the_portrait_unchanged(self):
         plugin, seen = self.orchard(), []
