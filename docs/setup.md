@@ -107,7 +107,7 @@ ls
 ```
 
 ```
-AGENTS.md  CHANGELOG.md  CLAUDE.md  docs  examples  hooks  install.sh  LICENSE  README.md  site  studio  templates  tests
+AGENTS.md  CHANGELOG.md  CLAUDE.md  docs  examples  hooks  install.sh  LICENSE  README.md  studio  templates  tests
 ```
 
 Undo: `cd ..` and `rm -rf essence`.

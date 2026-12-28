@@ -40,7 +40,6 @@ Essence gives a Claude Code agent a memory of who it is and how to work with its
 - `examples/portrait-example.md`, `examples/landscape-example.md`, `examples/stroke-example.md`, `examples/brush-example.md`, `examples/cabinet-example.md`: invented, filled-in files (Sara, Max, a home economics class).
 - `tests/test_essence.py`: offline tests with a fake `claude` on PATH.
 - `docs/history/`: design notes of the retired version 1 and 2. Do not update them.
-- `site/`: the Astro website, with its own `package.json`. Plain CSS in `site/src/styles/site.css`, no Tailwind. One component per section in `site/src/components/`. The pigment colours are defined once, in that stylesheet; `site/src/lib/pigments.ts` says which kind of file each pigment marks, and `site/src/lib/rough.ts` draws the painted edges from a seed. Keep a pigment for its kind of file only. `site/src/lib/project.ts` reads the project facts (README, CHANGELOG, git) and the `ESSENCE_*` site build settings, listed in the README's "Site build settings". Anything that belongs to one deployment is a setting, never written in the source. `npm run build` writes static files to `site/dist/`, then `site/scripts/markdown.mjs` writes the Markdown copies and `site/scripts/check-hosts.mjs` fails the build on any load from another host.
 
 ## Commands
 
@@ -54,9 +53,6 @@ python3 -m py_compile scripts/sketchbook-rotate
 python3 -m py_compile hooks/essence-reduce.py hooks/essence-nudge.py hooks/essence-check.py hooks/essence-scan.py hooks/essence-brush-rules.py hooks/essence-reread.py
 python3 -m py_compile studio/*.py
 shellcheck -S warning hooks/*.sh install.sh scripts/note
-
-# Site
-cd site && npm install && npm run build     # also: npm run dev, npm run preview
 ```
 
 ## Rules for agents
@@ -70,9 +66,8 @@ cd site && npm install && npm run build     # also: npm run dev, npm run preview
 - The synthesis agent gets Read and Edit only. Never give it Bash, Write or network tools.
 - The studio model run has no tools, ever: no Bash, no Read, no Write, no web, no MCP servers. A verb is a word the script recognises from a fixed list and does in plain Python. A verb only reads, or writes inside the studio folder. Only `studio/fetch.py` touches the network, and only hosts in an allowlist. Reading and the channel stay off by default.
 - Studio files are impersonal: "the agent", "the person", "the author". A town appears only as an invented example. `tests/test_studio_public.py` enforces it.
-- The whole repository is impersonal. Public author and lab credits are allowed in `README.md` and `site/src/components/Footer.astro`. `tests/test_studio_public.py` recognizes the credit lines.
+- The whole repository is impersonal. Public author and lab credits are allowed in `README.md`. `tests/test_studio_public.py` recognizes the credit lines.
 - Prose follows the writing rules in the README: short sentences, active voice, no em dashes, no filler words.
-- An agent does not deploy the site. The repository holds no deployment files.
 - Commit messages: short, imperative, say what changed. Never rewrite published history. Never delete this repository.
 
 ## Traps
@@ -84,9 +79,8 @@ cd site && npm install && npm run build     # also: npm run dev, npm run preview
 - `essence-synthesize.sh` uses GNU `stat -c` and `BASHPID`. It is not tested on macOS.
 - The session-start hook prints `~/.claude/essence/portrait.md` in its read instruction, even when `ESSENCE_DIR` is set.
 - The session-start hook still carries a note from version 2: a drift-check notice that fires only if `.drift-check-due` exists.
-- The site build output (`site/dist/`) is not committed.
 - The public history starts with one commit, "a fresh start" (version 3.6.1). Older commits, tags and commit ids quoted in old notes are not in this repository.
-- `README.md` describes the studio near the top and in its own section right after "The four kinds of files"; the sketchbook's section follows the studio's. Keep the README, `docs/studio.md` / `docs/sketchbook.md`, `docs/setup.md` and the site sections (`Studio.astro`, `Sketchbook.astro`) saying the same thing when either changes.
+- `README.md` describes the studio near the top and in its own section right after "The four kinds of files"; the sketchbook's section follows the studio's. Keep the README, `docs/studio.md` / `docs/sketchbook.md`, and `docs/setup.md` saying the same thing when either changes.
 - The sketchbook's block headers are read by the person's own tools too (a status screen, a check). Keep the kind words first in a header (`IN FLIGHT (`, `WORK LIST (`), also in a carried header.
 
 ## Never commit or make public

@@ -4,6 +4,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Removed
+
+- The website (`site/`) and its deploy workflow. The page is now https://thesiclab.ai/essence/ and is kept in another repository.
+
 ## [6.0.0] - 2026-12-27
 
 ### Changed

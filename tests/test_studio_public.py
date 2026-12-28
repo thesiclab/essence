@@ -93,7 +93,6 @@ def studio_files():
     for name in sorted(os.listdir(examples)):
         if name.startswith("studio-") and (name.endswith(".json") or name.endswith(".md")):
             out.append(os.path.join(examples, name))
-    walk(os.path.join(ROOT, "site", "src", "components", "Studio.astro"))
     return out
 
 
@@ -127,7 +126,6 @@ class ImpersonalTest(unittest.TestCase):
             ("templates", "studio-config.json"),
             ("examples", "studio-config-example.json"),
             ("examples", "studio-journal-example.md"),
-            ("site", "src", "components", "Studio.astro"),
         ):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, *parts)), "/".join(parts))
 
@@ -147,7 +145,7 @@ class ImpersonalTest(unittest.TestCase):
     def test_added_lines_in_shared_files(self):
         try:
             res = subprocess.run(
-                ["git", "-C", ROOT, "diff", "main", "--", "README.md", "AGENTS.md", "CHANGELOG.md", "site/src"],
+                ["git", "-C", ROOT, "diff", "main", "--", "README.md", "AGENTS.md", "CHANGELOG.md"],
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -164,8 +162,6 @@ class ImpersonalTest(unittest.TestCase):
             and DIFF_PATTERN.search(line)
             # Public attribution, not private identity or session material.
             and "Essence is built by" not in line
-            and line != '+      <p class="footer-credit">By The SiC Lab ('
-            + _r("Qna Cvggzna &nzc; Znohf)</c>")
         ]
         self.assertEqual(len(hits), 0, "personal words in added lines: %d" % len(hits))
 
