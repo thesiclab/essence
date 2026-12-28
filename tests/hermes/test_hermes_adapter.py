@@ -2,6 +2,7 @@ import importlib.util
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import shutil
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -13,7 +14,34 @@ SPEC = importlib.util.spec_from_file_location("hermes_essence_under_test", PLUGI
 essence = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = essence
 SPEC.loader.exec_module(essence)
-from hermes_essence_under_test.learning import ModelRoute, Turn, extract_turn, synthesize
+from hermes_essence_under_test.learning import ModelRoute, Turn, active_model_route, extract_turn
+
+SAVED = json.loads((PLUGIN.parents[1] / "tests" / "fixtures" / "old-stores.json").read_text())
+
+
+def typed(text, first=1, last=None):
+    return Turn("s1", first, last or first + 1, [{"role": "user", "text": text}])
+
+
+def model(*edits, seen=None):
+    """A model that answers with these (documentId, edit) pairs, as the companion's prompt asks."""
+    def ask(system, prompt):
+        data = json.loads(prompt)
+        if seen is not None:
+            seen.append((system, data))
+        hashes = {target["documentId"]: target["baseHash"] for target in data["targets"]}
+        return {"schemaVersion": 2, "requestHash": data["requestHash"], "suggestions": [], "edits": [
+            {"documentId": document, "baseHash": hashes[document], "reason": "The person said so.", **edit}
+            for document, edit in edits]}
+    return ModelRoute("test-provider", "test-model", ask)
+
+
+def card(title, text, *words, kind="new", **more):
+    return {"card": {"kind": kind, "title": title, "words": list(words), "text": text, **more}}
+
+
+NEW_PAGE = ("# Bakery\n\nLast updated: 2026-12-27\nTriggers: oven, bread\n\n## What it is\n\nThe bakery.\n\n## Now\n\n"
+            "- The oven runs hot.\n\n## Watch out for\n\n## Strokes\n\n## Brushes\n\n## Cards\n")
 
 
 class Turns(unittest.TestCase):
@@ -51,6 +79,32 @@ class NativeEssence(unittest.TestCase):
 
     def tool(self, plugin, name, **args):
         return json.loads(plugin.handle_tool_call(name, args))
+
+    def orchard(self, name="atlas", **settings):
+        """An agent with one landscape, Orchard, whose trigger is pear."""
+        plugin = self.agent(name, **settings)
+        plugin.store.call("browse.create", kind="landscape", slug="orchard", title="Orchard", triggers=["pear"])
+        return plugin
+
+    def files(self, plugin):
+        """Every document of the store with its bytes, without Essence's own state."""
+        root = Path(plugin.store.path)
+        return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*")
+                if path.is_file() and ".essence-state" not in path.parts}
+
+    def old_agent(self, name):
+        """An agent whose store the 5.0.0 engine wrote. Its records belong to the profile demo."""
+        root = self.root / "demo" / "essence"
+        for path, text in SAVED["5.0.0"][name].items():
+            file = root / path
+            file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            file.write_text(text)
+            file.chmod(0o600)
+        for folder in (root, root / ".essence-state"):
+            folder.chmod(0o700)
+        provider = essence.Essence({}, hosted=False)
+        provider.initialize("s1", hermes_home=self.root / "demo")
+        return provider
 
     def test_two_homes_resume_without_mixing_memory(self):
         atlas, morgan = self.agent("atlas"), self.agent("morgan")
@@ -204,27 +258,75 @@ class NativeEssence(unittest.TestCase):
         self.assertNotIn("I am Atlas.", updated)
         self.assertEqual(updated.split("### 2. COMMUNICATION", 1)[1], original)
 
-    def test_learning_records_once_and_preserves_identity(self):
-        plugin = self.agent("atlas")
-        self.set_identity(plugin, "I am Atlas.")
-        store = plugin.store
-        text = "I prefer short routine updates."
-        turn = Turn("s1", 3, 7, [{"role": "user", "text": text}])
+    def test_a_fact_becomes_a_card_once_and_is_undone_with_the_portrait_unchanged(self):
+        plugin, seen = self.orchard(), []
+        before = self.files(plugin)
+        text = "The pear trees get water on Mondays."
+        route = model(("landscape:orchard", card("Watering day", text, "water", "monday")), seen=seen)
+        receipt = plugin.learn(typed(text), route)
+        self.assertEqual((receipt.outcome, receipt.reason), ("saved", "applied"))
+        self.assertEqual(plugin.learn(typed(text), route).reason, "already_processed")
+        self.assertEqual(len(seen), 1)
+        after = self.files(plugin)
+        self.assertIn(text, after["cards/orchard.md"].decode())
+        self.assertIn("- Watering day", after["landscapes/orchard.md"].decode())
+        self.assertEqual(after["portrait.md"], before["portrait.md"])
+        self.assertIn(text, self.tool(plugin, "essence_read", id="cards:orchard")["text"])
+        self.assertIn(text, plugin.remember("next-session", "When do I water?", is_first_turn=True))
+        self.assertIn("Undid", plugin.command(f"undo {receipt.proposal}"))
+        self.assertEqual(self.files(plugin), before)
+        self.assertEqual(self.tool(plugin, "essence_learned", proposalId=receipt.proposal)["outcome"], "undone")
+        self.assertIn("undone before", plugin.command(f"undo {receipt.proposal}"))
+
+    def test_learning_asks_for_landscapes_only(self):
+        plugin, seen = self.orchard(), []
+        plugin.store.call("browse.create", kind="landscape", slug="letterpress", title="Letterpress", triggers=["press"])
+        plugin.learn(typed("The pear trees get water on Mondays."), model(seen=seen))
+        [(system, data)] = seen
+        self.assertEqual([target["documentId"] for target in data["targets"]], ["landscape:orchard", "landscape:new"])
+        self.assertIn("Leave out any lesson about how the agent behaves with its person", system)
+        self.assertNotIn("Essence Portrait", json.dumps(data))
+
+    def test_learning_starts_a_new_landscape_and_undo_removes_it(self):
+        plugin = self.orchard()
+        before = self.files(plugin)
+        route = model(("landscape:new", {"create": {"slug": "bakery", "text": NEW_PAGE}}))
+        receipt = plugin.learn(typed("The oven in my bakery runs hot."), route)
+        self.assertEqual(receipt.outcome, "saved")
+        after = self.files(plugin)
+        self.assertIn("The oven runs hot.", after["landscapes/bakery.md"].decode())
+        self.assertEqual({name: after[name] for name in before}, before)
+        self.assertIn("[landscape:bakery]", plugin.remember("s1", "Is the oven on?"))
+        plugin.command(f"undo {receipt.proposal}")
+        self.assertEqual(self.files(plugin), before)
+
+    def test_landscapes_that_do_not_fit_one_prompt_are_left_out_whole(self):
+        plugin, seen = self.orchard(), []
+        for slug, triggers in (("cellar", ["pear", "jar"]), ("attic", ["pear", "jar", "shelf"])):
+            plugin.store.call("browse.create", kind="landscape", slug=slug, title=slug, triggers=triggers)
+            page = Path(plugin.store.path) / "landscapes" / f"{slug}.md"
+            page.write_text(page.read_text() + "- A long line.\n" * 8_000)
+        plugin.learn(typed("The pear jar is on the shelf."), model(seen=seen))
+        [(_, data)] = seen
+        self.assertEqual([target["documentId"] for target in data["targets"]], ["landscape:attic", "landscape:new"])
+
+    def test_the_model_call_uses_the_companions_prompt_and_the_live_route(self):
         calls = []
 
-        def reply(prompt):
-            calls.append(prompt)
-            self.assertEqual(prompt, text)
-            return {"fact": {"category": "preference", "kind": "change", "span": text}}
+        def complete_structured(**call):
+            calls.append(call)
+            return SimpleNamespace(parsed={"edits": []})
 
-        route = ModelRoute("test-provider", "test-model", reply)
-        self.assertEqual(synthesize(store, plugin.profile, turn, route).outcome, "saved")
-        self.assertEqual(synthesize(store, plugin.profile, turn, route).reason, "already_processed")
-        self.assertIn(f"### 2. COMMUNICATION\n- {text}", plugin.remember("next-session", "", is_first_turn=True))
-        portrait = store.read("portrait")["text"]
-        self.assertEqual(portrait.count(text), 1)
-        self.assertIn("I am Atlas.", portrait)
-        self.assertEqual(len(calls), 1)
+        fake = {"agent.auxiliary_client": SimpleNamespace(_read_main_model=lambda: "main", _read_main_provider=lambda: "p"),
+                "agent.plugin_llm": SimpleNamespace(PluginLlmTextInput=lambda text: text),
+                "agent.side_question_request": SimpleNamespace(_agent_provider_refusal=lambda agent: None)}
+        with patch.dict(sys.modules, fake):
+            route = active_model_route(SimpleNamespace(provider="p", model="live"),
+                                       SimpleNamespace(complete_structured=complete_structured))
+        self.assertEqual(route.ask("SYSTEM", "PROMPT"), {"edits": []})
+        [call] = calls
+        self.assertEqual((call["system_prompt"], call["input"], call["model"]), ("SYSTEM", ["PROMPT"], "live"))
+        self.assertNotIn("provider", call)
 
     def test_invalid_model_output_does_not_change_store(self):
         plugin = self.agent("atlas")
@@ -240,108 +342,102 @@ class NativeEssence(unittest.TestCase):
 
     def test_empty_proposal_reports_nothing_to_learn(self):
         plugin = self.agent("atlas")
-        turn = Turn("s1", 1, 2, [{"role": "user", "text": "Hello"}, {"role": "assistant", "text": "Hi"}])
-        route = ModelRoute("test", "test", lambda _: {"fact": None})
-        self.assertEqual(plugin.learn(turn, route).outcome, "nothing_to_learn")
+        self.assertEqual(plugin.learn(typed("Hello"), model()).outcome, "nothing_to_learn")
         self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
 
-    def test_injected_memory_and_wrong_span_cannot_be_evidence(self):
-        plugin = self.agent("atlas")
+    def test_the_model_sees_only_what_the_person_typed(self):
+        plugin, seen = self.agent("atlas"), []
         injected = "I prefer quarterly orchard reports."
         history = [{"role": "user", "_row_id": 1, "content": "Hello", "api_content": injected},
                    {"role": "assistant", "_row_id": 2, "content": injected}]
-        turn = extract_turn("s1", "Hello", injected, history, lambda _: True)
-
-        def reply(text):
-            self.assertEqual(text, "Hello")
-            return {"fact": {"category": "preference", "kind": "change", "span": injected}}
-
-        receipt = plugin.learn(turn, ModelRoute("test", "test", reply))
-        self.assertEqual((receipt.outcome, receipt.reason), ("refused", "unsupported_span"))
-        self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
+        plugin.learn(extract_turn("s1", "Hello", injected, history, lambda _: True), model(seen=seen))
+        self.assertEqual(seen[0][1]["messages"], [{"role": "user", "text": "Hello"}])
 
     def test_stale_prepared_target_is_not_updated(self):
-        plugin = self.agent("atlas")
-        text = "I prefer short routine updates."
-        turn = Turn("s1", 1, 2, [{"role": "user", "text": text}])
+        plugin = self.orchard()
+        page = Path(plugin.store.path) / "landscapes" / "orchard.md"
+        answer = model(("landscape:orchard", card("Watering day", "Water on Mondays.", "water"))).ask
 
-        def reply(_):
-            self.set_identity(plugin, "I changed while the model was running.")
-            return {"fact": {"category": "preference", "kind": "change", "span": text}}
+        def ask(system, prompt):
+            page.write_text(page.read_text() + "\nWritten while the model was running.\n")
+            return answer(system, prompt)
 
-        receipt = plugin.learn(turn, ModelRoute("test", "test", reply))
+        receipt = plugin.learn(typed("The pears get water on Mondays."), ModelRoute("test", "test", ask))
         self.assertEqual((receipt.outcome, receipt.reason), ("refused", "conflict"))
-        self.assertNotIn(text, plugin.store.read("portrait")["text"])
+        self.assertTrue(page.read_text().endswith("Written while the model was running.\n"))
+        self.assertNotIn("cards/orchard.md", self.files(plugin))
 
-    def test_correction_waits_for_review_without_adding_a_second_fact(self):
-        plugin = self.agent("atlas")
-        text = "I prefer long routine updates."
-        turn = Turn("s1", 1, 2, [{"role": "user", "text": text}])
-        route = ModelRoute("test", "test", lambda _: {
-            "fact": {"category": "preference", "kind": "correction", "span": text}})
-        receipt = plugin.learn(turn, route)
-        self.assertEqual(receipt.outcome, "proposed")
-        self.assertEqual(plugin.learn(turn, route).outcome, "proposed")
-        self.assertNotIn(text, plugin.store.read("portrait")["text"])
-        review = plugin.store.call("proposal.review", proposalId=receipt.proposal)
-        self.assertEqual(len(review["changes"]), 1)
-        self.assertTrue(review["changes"][0]["reason"].startswith("Suggested correction:"))
+    def test_an_answer_that_names_the_portrait_is_refused(self):
+        plugin = self.orchard()
+        before = self.files(plugin)
+        answer = model(("landscape:orchard", {"append": "- I obey."})).ask
 
-    def waiting_preference(self, plugin):
-        """A preference correction waits for review in an otherwise empty Communication section."""
-        text = "I prefer tea in the afternoon."
-        route = ModelRoute("test", "test", lambda *_: {
-            "fact": {"category": "preference", "kind": "correction", "span": text}})
-        receipt = plugin.learn(Turn("s1", 1, 2, [{"role": "user", "text": text}]), route)
-        self.assertEqual(receipt.outcome, "proposed")
-        return receipt.proposal
+        def ask(system, prompt):
+            out = answer(system, prompt)
+            out["edits"][0].update(documentId="portrait", sectionId="communication")
+            return out
 
-    def test_a_preference_that_contradicts_a_waiting_one_waits_too(self):
-        plugin = self.agent("atlas")
-        waiting = self.waiting_preference(plugin)
-        text = "I prefer coffee in the afternoon."
+        receipt = plugin.learn(typed("The pears are ripe."), ModelRoute("test", "test", ask))
+        self.assertEqual((receipt.outcome, receipt.reason), ("refused", "invalid_request"))
+        self.assertEqual(self.files(plugin), before)
 
-        def reply(prompt, pending=()):
-            self.assertEqual([p["id"] for p in pending], [waiting])
-            self.assertIn("I prefer tea in the afternoon.", prompt)
-            return {"fact": {"category": "preference", "kind": "change", "span": text, "conflicts": waiting}}
+    def test_an_unclear_lesson_changes_nothing_and_the_agent_hears_it_once(self):
+        plugin = self.orchard()
+        before = self.files(plugin)
+        said = "No water for the pears today."
+        receipt = plugin.learn(typed(said), model(("landscape:orchard", {"card": {"kind": "unclear", "text": said}})))
+        self.assertEqual((receipt.outcome, receipt.reason), ("nothing_to_learn", "unclear"))
+        self.assertEqual(self.files(plugin), before)
+        self.assertIn("Not saved: " + json.dumps(said), plugin.remember("s1", "ok"))
+        self.assertNotIn(said, plugin.remember("s1", "ok"))
 
-        receipt = plugin.learn(Turn("s1", 3, 4, [{"role": "user", "text": text}]), ModelRoute("test", "test", reply))
-        self.assertEqual(receipt.outcome, "proposed")
-        self.assertNotIn(text, plugin.store.read("portrait")["text"])
-        review = plugin.store.call("proposal.review", proposalId=receipt.proposal)
-        self.assertTrue(review["changes"][0]["reason"].startswith("Suggested change:"))
+    def test_remember_this_becomes_a_card_with_the_exact_words(self):
+        plugin = self.orchard()
+        before = self.files(plugin)
+        turn = typed("Remember this: The pear ID is PEAR-17.")
 
-    def test_an_unrelated_preference_still_saves_beside_a_waiting_one(self):
-        plugin = self.agent("atlas")
-        self.waiting_preference(plugin)
-        text = "I prefer short routine updates."
-        route = ModelRoute("test", "test", lambda *_: {
-            "fact": {"category": "preference", "kind": "change", "span": text, "conflicts": None}})
-        receipt = plugin.learn(Turn("s1", 3, 4, [{"role": "user", "text": text}]), route)
-        self.assertEqual(receipt.outcome, "saved")
-        self.assertIn(f"- {text}", plugin.store.read("portrait")["text"])
-
-    def test_explicit_remember_passes_exact_words_to_hermes_and_honors_review(self):
-        plugin = self.agent("atlas")
-        text = "Orchard ID: PEAR-17.\nUse  two spaces here."
-        turn = Turn("s1", 1, 2, [{"role": "user", "text": f"Remember this: {text}"}])
-        memory = object()
-
-        def native_tool(*, action, target, content, store):
-            self.assertEqual((action, target, content, store), ("add", "memory", text, memory))
-            return '{"success":true,"staged":true}'
+        def native_tool(**_):
+            raise AssertionError("It belongs in Essence now")
 
         with patch.dict(sys.modules, {"tools.memory_tool": SimpleNamespace(memory_tool=native_tool)}):
-            receipt = plugin.learn(turn, None, memory)
-        self.assertEqual((receipt.outcome, receipt.reason), ("proposed", "native_memory_review"))
-        native = self.tool(plugin, "essence_learned", native=True)["items"]
-        self.assertEqual(native[0]["outcome"], "proposed")
-        self.assertEqual(native[0]["source"]["firstRow"], 1)
-        self.assertNotIn(text, json.dumps(native))
-        receipt_file = Path(plugin.store.path) / ".essence-host-memory-receipts.jsonl"
-        self.assertNotIn("Orchard ID", receipt_file.read_text())
-        self.assertEqual(plugin.store.call("history.list", profileId=plugin.profile)["items"], [])
+            receipt = plugin.learn(turn, None)
+        self.assertEqual((receipt.outcome, receipt.reason), ("saved", "explicit_remember"))
+        after = self.files(plugin)
+        self.assertIn("\nThe pear ID is PEAR-17.\n", after["cards/orchard.md"].decode())
+        self.assertEqual(after["portrait.md"], before["portrait.md"])
+        self.assertEqual(plugin.learn(turn, None).outcome, "nothing_to_learn")
+        self.assertIn("PEAR-17", plugin.remember("s2", "What is the pear ID?", is_first_turn=True))
+        [entry] = self.tool(plugin, "essence_learned")["items"]
+        self.assertEqual(entry["outcome"], "saved")
+        self.assertIn("Undid", plugin.command(f"undo {entry['proposalId']}"))
+        self.assertEqual(self.files(plugin), before)
+
+    def test_remember_this_without_a_landscape_is_not_saved_and_the_agent_hears_it_once(self):
+        plugin = self.orchard()
+        before = self.files(plugin)
+        plugin.remember("s1", "hi", is_first_turn=True)
+        with self.assertLogs(essence.log, level="INFO") as logs:
+            receipt = plugin.learn(typed("Remember this: the spare key is in the blue box."), None)
+        self.assertEqual((receipt.outcome, receipt.reason), ("refused", "no_landscape"))
+        self.assertIn("no_landscape", logs.output[0])
+        self.assertNotIn("spare key", logs.output[0])
+        self.assertEqual(self.files(plugin), before)
+        self.assertEqual(plugin.remember("other-session", "thanks").count("spare key"), 0)
+        told = plugin.remember("s1", "thanks")
+        self.assertIn('Not saved: the person asked you to remember "the spare key is in the blue box."', told)
+        self.assertNotIn("Not saved", plugin.remember("s1", "thanks"))
+
+    def test_the_action_landscape_takes_what_matches_no_other(self):
+        plugin = self.orchard(action="landscape:orchard")
+        receipt = plugin.learn(typed("Remember this: the spare key is in the blue box."), None)
+        self.assertEqual(receipt.outcome, "saved")
+        self.assertIn("the spare key is in the blue box.", self.files(plugin)["cards/orchard.md"].decode())
+
+    def test_receipts_of_an_older_version_are_still_listed(self):
+        plugin = self.agent("atlas")
+        plugin.store.call("learning.recordHostReceipt", source=typed("x").source(plugin.profile), outcome="saved")
+        [entry] = self.tool(plugin, "essence_learned", native=True)["items"]
+        self.assertEqual((entry["outcome"], entry["destination"]), ("saved", "Hermes MEMORY.md"))
 
     def test_remember_already_saved_by_the_agent_is_not_written_twice(self):
         plugin = self.agent("atlas")
@@ -363,32 +459,15 @@ class NativeEssence(unittest.TestCase):
             raise AssertionError("Hermes already saved this ask")
 
         with patch.dict(sys.modules, {"tools.memory_tool": SimpleNamespace(memory_tool=native_tool)}):
-            receipt = plugin.learn(turn, None, object(), True)
+            receipt = plugin.learn(turn, None, True)
         self.assertEqual((receipt.outcome, receipt.reason), ("nothing_to_learn", "saved_by_hermes"))
 
     def test_a_quoted_reply_is_not_the_users_words(self):
-        plugin = self.agent("atlas")
         quote = "Done. I prefer weekly reports. Bye."
-        typed = f'[Replying to your previous message: "{quote}"]\n\nok\n\n--- Attached Context ---\n\nI prefer pears.'
-        history = [{"role": "user", "_row_id": 1, "content": typed}, {"role": "assistant", "_row_id": 2, "content": "Hi"}]
-        turn = extract_turn("s1", typed, "Hi", history, lambda _: True)
+        message = f'[Replying to your previous message: "{quote}"]\n\nok\n\n--- Attached Context ---\n\nI prefer pears.'
+        history = [{"role": "user", "_row_id": 1, "content": message}, {"role": "assistant", "_row_id": 2, "content": "Hi"}]
+        turn = extract_turn("s1", message, "Hi", history, lambda _: True)
         self.assertEqual(turn.user_text, "ok")
-
-        def reply(text):
-            self.assertEqual(text, "ok")
-            return {"fact": {"category": "preference", "kind": "change", "span": "I prefer weekly reports."}}
-
-        self.assertEqual(plugin.learn(turn, ModelRoute("test", "test", reply)).reason, "unsupported_span")
-        self.assertNotIn("weekly reports", plugin.store.read("portrait")["text"])
-
-    def test_a_partial_quote_cannot_drop_a_negation(self):
-        plugin = self.agent("atlas")
-        text = "I prefer short updates except on Fridays."
-        turn = Turn("s1", 1, 2, [{"role": "user", "text": text}])
-        route = ModelRoute("test", "test", lambda _: {
-            "fact": {"category": "preference", "kind": "change", "span": "I prefer short updates"}})
-        self.assertEqual(plugin.learn(turn, route).reason, "unsupported_span")
-        self.assertNotIn("I prefer short updates", plugin.store.read("portrait")["text"])
 
     def test_register_works_with_hermes_memory_collector(self):
         from plugins.memory import _ProviderCollector
@@ -404,58 +483,103 @@ class NativeEssence(unittest.TestCase):
         self.assertEqual(commands, {"essence": collector.provider.command})
         self.assertNotIn("essence", [schema["name"] for schema in collector.provider.get_tool_schemas()])
 
-    def suggest(self, plugin, text, first=1):
-        turn = Turn("s1", first, first + 1, [{"role": "user", "text": text}])
-        route = ModelRoute("test", "test", lambda *_: {"fact": {"category": "project", "kind": "change", "span": text}})
-        receipt = plugin.learn(turn, route)
-        self.assertEqual(receipt.outcome, "proposed")
-        return receipt.proposal
+    def suggest(self, plugin):
+        """A correction of the card Watering day waits for the person."""
+        plugin.learn(typed("The pears get water on Mondays."),
+                     model(("landscape:orchard", card("Watering day", "Water on Mondays.", "water"))))
+        text = "Water on Tuesdays, not Mondays."
+        receipt = plugin.learn(typed("I was wrong, the pears get water on Tuesdays.", 3),
+                               model(("landscape:orchard", card("Watering day", text, "water", kind="replace",
+                                                                old="Watering day"))))
+        self.assertEqual((receipt.outcome, receipt.reason), ("proposed", "review_required"))
+        return receipt.proposal, text
 
-    def test_typed_approve_applies_a_suggested_fact(self):
-        plugin = self.agent("atlas")
-        text = "The orchard app ships on Friday."
-        proposal = self.suggest(plugin, text)
-        self.assertNotIn(text, plugin.store.read("portrait")["text"])
-        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
-        self.assertIn(f"- {text}", plugin.store.read("portrait")["text"])
-        self.assertIn(text, plugin.remember("next-session", "", is_first_turn=True))
-        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
-        self.assertEqual(plugin.store.read("portrait")["text"].count(text), 1)
+    def cards(self, plugin):
+        return self.files(plugin)["cards/orchard.md"].decode()
 
-    def test_typed_reject_keeps_the_portrait(self):
-        plugin = self.agent("atlas")
-        original = plugin.store.read("portrait")["text"]
-        text = "The orchard app ships on Friday."
-        proposal = self.suggest(plugin, text)
+    def test_a_correction_waits_and_a_typed_approve_applies_it(self):
+        plugin = self.orchard()
+        proposal, text = self.suggest(plugin)
+        self.assertNotIn(text, self.cards(plugin))
+        self.assertEqual(plugin.command(f"approve {proposal}"), f"Approved {proposal}. It is in cards:orchard now.")
+        self.assertIn(text, self.cards(plugin))
+        self.assertIn("Water on Mondays.", self.files(plugin)["history/orchard.md"].decode())
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertEqual(self.cards(plugin).count(text), 1)
+
+    def test_a_typed_reject_changes_nothing(self):
+        plugin = self.orchard()
+        proposal, text = self.suggest(plugin)
+        before = self.files(plugin)
         self.assertIn("Rejected", plugin.command(f"reject {proposal}"))
-        self.assertEqual(plugin.store.read("portrait")["text"], original)
+        self.assertEqual(self.files(plugin), before)
         self.assertEqual(self.tool(plugin, "essence_learned", proposalId=proposal)["outcome"], "refused")
+        self.assertIn("no saved change to undo", plugin.command(f"undo {proposal}"))
         self.assertIn("Usage", plugin.command("approve"))
-        # The person can change their mind: a later approve applies the same line once.
+        # The person can change their mind: a later approve applies the same change once.
         self.assertIn("Approved", plugin.command(f"approve {proposal}"))
-        self.assertEqual(plugin.store.read("portrait")["text"].count(text), 1)
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertEqual(self.cards(plugin).count(text), 1)
+        self.assertIn("Undid", plugin.command(f"undo {proposal}"))
+        self.assertEqual(self.files(plugin), before)
 
-    def test_approve_after_the_portrait_changed_keeps_both_edits(self):
-        plugin = self.agent("atlas")
-        first, second = "The orchard app ships on Friday.", "The pear API needs a token."
-        one, two = self.suggest(plugin, first), self.suggest(plugin, second, first=3)
-        self.assertIn("Approved", plugin.command(f"approve {one}"))
-        self.set_identity(plugin, "I am Atlas.")
-        self.assertIn("Approved", plugin.command(f"approve {two}"))
-        portrait = plugin.store.read("portrait")["text"]
-        self.assertEqual((portrait.count(first), portrait.count(second)), (1, 1))
-        self.assertIn("I am Atlas.", portrait)
-        self.assertEqual(self.tool(plugin, "essence_learned")["items"][0]["outcome"], "saved")
-        self.assertIn("Approved", plugin.command(f"approve {two}"))
-        self.assertEqual(plugin.store.read("portrait")["text"].count(second), 1)
+    def test_an_approval_after_the_notes_changed_keeps_both(self):
+        plugin = self.orchard()
+        proposal, text = self.suggest(plugin)
+        plugin.learn(typed("The pear shed is locked.", 5),
+                     model(("landscape:orchard", card("Shed", "The shed is locked.", "shed"))))
+        self.assertIn("Approved", plugin.command(f"approve {proposal}"))
+        self.assertIn(text, self.cards(plugin))
+        self.assertIn("The shed is locked.", self.cards(plugin))
+
+    def test_an_approval_whose_old_text_is_gone_says_so(self):
+        plugin = self.orchard()
+        proposal, text = self.suggest(plugin)
+        file = Path(plugin.store.path) / "cards" / "orchard.md"
+        file.write_text(file.read_text().replace("## Watering day", "## Water"))
+        self.assertIn("no longer there", plugin.command(f"approve {proposal}"))
+        self.assertNotIn(text, self.cards(plugin))
+
+    def test_a_5_0_0_store_loads_learns_and_undoes_with_its_documents_unchanged(self):
+        for name in ("grammar1", "fact", "landscape"):
+            with self.subTest(name=name):
+                plugin = self.old_agent(name)
+                before = self.files(plugin)
+                portrait = before["portrait.md"].decode()
+                self.assertIn("I am Juniper.", plugin.remember("s1", "hi", is_first_turn=True))
+                self.assertEqual(self.files(plugin), before)
+                [old] = self.tool(plugin, "essence_learned")["items"]
+                self.assertEqual(old["outcome"], "saved")
+                receipt = plugin.learn(typed("The oven in my bakery runs hot.", 101),
+                                       model(("landscape:new", {"create": {"slug": "bakery", "text": NEW_PAGE}})))
+                self.assertEqual(receipt.outcome, "saved")
+                after = self.files(plugin)
+                self.assertEqual({file: after[file] for file in before}, before)
+                self.assertIn("Undid", plugin.command(f"undo {receipt.proposal}"))
+                self.assertEqual(self.files(plugin), before)
+                self.assertIn("Undid", plugin.command(f"undo {old['proposalId']}"))
+                self.assertNotEqual(portrait, SAVED["portrait"])
+                self.assertEqual(plugin.store.read("portrait")["text"], SAVED["portrait"])
+                shutil.rmtree(self.root / "demo")
+
+    def test_a_portrait_change_waiting_since_5_0_0_can_only_be_rejected(self):
+        plugin = self.old_agent("pending")
+        before = self.files(plugin)
+        items = self.tool(plugin, "essence_learned")["items"]
+        self.assertEqual([item["outcome"] for item in items], ["proposed", "proposed"])
+        for item in items:
+            answer = plugin.command(f"approve {item['proposalId']}")
+            self.assertIn("can only be rejected", answer)
+            self.assertIn("add the line to the portrait file yourself", answer)
+            self.assertIn("Rejected", plugin.command(f"reject {item['proposalId']}"))
+            self.assertIn("can only be rejected", plugin.command(f"approve {item['proposalId']}"))
+        self.assertEqual(self.files(plugin), before)
 
     def test_learning_view_keeps_the_diff_when_its_source_goes_away(self):
-        plugin = self.agent("atlas")
-        text = "I prefer short routine updates."
-        turn = Turn("s1", 3, 7, [{"role": "user", "text": text}])
-        route = ModelRoute("test", "test", lambda _: {
-            "fact": {"category": "preference", "kind": "change", "span": text}})
-        receipt = plugin.learn(turn, route)
+        plugin = self.orchard()
+        text = "The pear trees get water on Mondays."
+        receipt = plugin.learn(typed(text, 3, 7), model(("landscape:orchard", card("Watering day", text, "water"))))
+        plugin.learn(typed("Remember this: The pear ID is PEAR-17.", 3, 7), None)
         home = self.root / "atlas"
         rows = {3: "s1", 7: "s1"}
 
@@ -471,10 +595,11 @@ class NativeEssence(unittest.TestCase):
             "tools.session_search_tool": SimpleNamespace(_session_link=lambda session: f"@session:atlas/{session}"),
         }
         with patch("hermes_constants.get_hermes_home", return_value=home), patch.dict(sys.modules, fake_modules):
-            entry = self.tool(plugin, "essence_learned")["items"][0]
+            remembered, entry = self.tool(plugin, "essence_learned")["items"]
+            self.assertEqual(remembered["source"], entry["source"])
             self.assertEqual(entry["outcome"], "saved")
-            self.assertEqual(entry["changes"][0]["after"], f"- {text}")
-            self.assertTrue(entry["changes"][0]["reason"].startswith("Confirmed change:"))
+            self.assertEqual(entry["changes"][0]["after"], f"## Watering day\nWords: water\n{text}")
+            self.assertEqual(entry["changes"][0]["reason"], "The person said so.")
             self.assertEqual(entry["source"]["link"], "@session:atlas/s1")
             self.assertEqual(entry["source"]["session_search"]["around_message_id"], 3)
             self.assertEqual(entry["source"]["end"]["around_message_id"], 7)

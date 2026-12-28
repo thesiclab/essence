@@ -13,15 +13,18 @@ from .learning import (Receipt, active_model_route, decide, explicit_text, extra
                        used_memory_tool)
 from .provenance import learned, sources
 from .store import (CORE_BUDGET, HEADER_BUDGET, KINDS, MATCH_BUDGET, MATCH_LEAST, SKETCH_BUDGET, SYNC_BUDGET,
-                    EssenceError, Store, projection, text_only, utf8_prefix)
+                    VERSION, EssenceError, Store, projection, text_only, utf8_prefix)
 
 log = logging.getLogger(__name__)
+# Room for what the agent must tell the person was not saved.
+TELL_BUDGET = 900
 _TOOLS = {
     "essence_read": (
-        "Read your own Essence memory: your portrait (who you are), landscapes (areas of work), strokes, brushes and "
-        "sketchbook. Omit id to list documents, or pass portrait, landscape:<slug>, "
-        "stroke:<slug>, brush:<slug>, or month:<YYYY-MM>. A query without id searches Essence's portrait, "
-        "landscapes and sketchbook for exact words or IDs. Matching notes may disagree; quote both without "
+        "Read your own Essence memory: your portrait (who you are), landscapes (areas of work), their cards (one per "
+        "lesson or detail), strokes, brushes and sketchbook. Omit id to list documents, or pass portrait, "
+        "landscape:<slug>, cards:<slug>, history:<slug> (replaced text), stroke:<slug>, brush:<slug>, or "
+        "month:<YYYY-MM>. A query without id searches Essence's portrait, landscapes, cards and sketchbook for "
+        "exact words or IDs. Matching notes may disagree; quote both without "
         "choosing one. To open a search hit's section, pass its id and its section heading as section; "
         "each match comes with its line number, and its cursor reads the whole file from there. "
         "Use nextCursor to continue. For conversations, use Hermes session_search.",
@@ -31,8 +34,9 @@ _TOOLS = {
     ),
     "essence_learned": (
         "Show what Essence learned and why. Lists saved or proposed edits with their exact change, reason and "
-        "original Hermes session link and message range when available. Use native=true for explicit remember "
-        "receipts in Hermes MEMORY.md, or proposalId to inspect one Essence edit.",
+        "original Hermes session link and message range when available. The person can type /essence undo, approve or "
+        "reject with a proposalId. Use proposalId to inspect one edit, or native=true for what an older Essence "
+        "saved to Hermes MEMORY.md.",
         {"proposalId": {"type": "string"}, "native": {"type": "boolean"},
          "offset": {"type": "integer", "minimum": 0}}, [],
     ),
@@ -65,6 +69,7 @@ class Essence(MemoryProvider):
         self._lock = Lock()
         self._loaded = OrderedDict()
         self._pending = {}
+        self._tell = {}
         self._generation = 0
         self._executor = None
 
@@ -72,7 +77,7 @@ class Essence(MemoryProvider):
         return (self._companion / "scripts" / "essence-protocol.py").is_file()
 
     def unavailable_reason(self):
-        return "The Essence 5.0.0 companion files are missing."
+        return f"The Essence {VERSION} companion files are missing."
 
     def initialize(self, session_id, *, hermes_home, **_):
         home = Path(hermes_home).resolve()
@@ -103,12 +108,15 @@ class Essence(MemoryProvider):
         with self._lock:
             generation = self._generation
             first = is_first_turn or self._loaded.get(session_id) != generation
+            tell = self._tell.get(session_id, ())
         items, query = [], utf8_prefix(text_only(user_message), 64_000)
+        if tell:
+            items.append({"id": "not saved", "text": utf8_prefix("\n".join(tell), TELL_BUDGET)})
         try:
             if first:
                 action = {"actionLandscape": self.action_landscape} if self.action_landscape else {}
-                items = self.store.select("start" if is_first_turn else "resume", CORE_BUDGET, **action)
-                # Context selection carries only Identity; add the newest learned lines.
+                items += self.store.select("start" if is_first_turn else "resume", CORE_BUDGET, **action)
+                # Context selection carries only Identity; an older portrait also holds learned lines.
                 if learned := self.store.learned():
                     items.append(learned)
                 room = SYNC_BUDGET - HEADER_BUDGET - MATCH_LEAST - sum(len(item["text"].encode()) for item in items)
@@ -116,7 +124,11 @@ class Essence(MemoryProvider):
                     items.append(sketches)
             if query:
                 room = SYNC_BUDGET - HEADER_BUDGET - sum(len(item["text"].encode()) for item in items)
-                matched = self.store.select("input", min(MATCH_BUDGET, room), query=query)
+                room = min(MATCH_BUDGET, room)
+                # Cards are small and hold what was learned. They leave half of the room to the pages.
+                cards = self.store.cards(query, room // 2)
+                room -= sum(len(item["text"].encode()) for item in cards)
+                matched = [*self.store.select("input", room, query=query), *cards]
                 seen = {item["id"] for item in items}
                 items.extend(item for item in matched if item["id"] not in seen)
         except EssenceError as exc:
@@ -128,12 +140,19 @@ class Essence(MemoryProvider):
                 self._loaded.move_to_end(session_id)
                 if len(self._loaded) > 128:
                     self._loaded.popitem(last=False)
+        if tell:
+            with self._lock:
+                # Learning may have added more meanwhile.
+                if left := self._tell.pop(session_id, ())[len(tell):]:
+                    self._tell[session_id] = left
         return projection(items) if items else ""
 
     def refresh(self, session_id, old_session_id="", **_):
         with self._lock:
             self._loaded.pop(session_id, None)
             self._loaded.pop(old_session_id, None)
+            if old_session_id != session_id and (tell := self._tell.pop(old_session_id, None)):
+                self._tell[session_id] = self._tell.get(session_id, ()) + tell
 
     def capture(self, agent, session_id, turn_id, user_message, assistant_response, conversation_history, **_):
         from agent.side_question_lease import is_unattended_turn
@@ -147,7 +166,7 @@ class Essence(MemoryProvider):
             route = None if text is not None else active_model_route(agent, self._llm)
             handled = text is not None and used_memory_tool(conversation_history, turn.first)
             with self._lock:
-                self._pending[session_id] = (turn_id, turn, route, getattr(agent, "_memory_store", None), handled)
+                self._pending[session_id] = (turn_id, turn, route, handled)
 
     def settle(self, session_id, turn_id, completed=False, failed=False, interrupted=False, **_):
         with self._lock:
@@ -164,18 +183,12 @@ class Essence(MemoryProvider):
                 self._executor = DaemonThreadPoolExecutor(max_workers=1, thread_name_prefix="essence")
             self._executor.submit(copy_context().run, self.learn, *pending[1:])
 
-    def learn(self, turn, route, memory=None, handled=False):
+    def learn(self, turn, route, handled=False):
         try:
-            if (text := explicit_text(turn)) is not None:
+            if explicit_text(turn) is not None:
                 # The agent already used Hermes's memory tool for this ask. Never write it twice.
-                receipt = Receipt("nothing_to_learn", "saved_by_hermes") if handled else save_explicit(memory, text)
-                if receipt.outcome in ("saved", "proposed"):
-                    try:
-                        self.store.call("learning.recordHostReceipt", source=turn.source(self.profile),
-                                        outcome=receipt.outcome)
-                    except EssenceError:
-                        # The host write already happened. Never retry it on a provenance failure.
-                        receipt = Receipt(receipt.outcome, "source_receipt_unavailable", "learning.recordHostReceipt")
+                receipt = (Receipt("nothing_to_learn", "saved_by_hermes") if handled else
+                           save_explicit(self.store, self.profile, turn, self.action_landscape))
             elif route is None:
                 # MoA and agent-as-provider runtimes cannot serve a tool-free side request.
                 receipt = Receipt("refused", "route_unavailable")
@@ -186,6 +199,10 @@ class Essence(MemoryProvider):
             receipt = Receipt("failed", "internal")
         if receipt.outcome == "saved":
             self.changed()
+        if receipt.tell:
+            # The agent hears it with the next message of this chat.
+            with self._lock:
+                self._tell[turn.session] = self._tell.get(turn.session, ()) + receipt.tell
         self.report_learning(turn, receipt)
         return receipt
 
@@ -199,23 +216,25 @@ class Essence(MemoryProvider):
             self._generation += 1
 
     def command(self, raw_args):
-        """``/essence approve <id>`` or ``/essence reject <id>``, typed by the person, never a model tool."""
+        """``/essence approve|reject|undo <id>``, typed by the person, never a model tool."""
         words = raw_args.split()
-        if len(words) != 2 or words[0] not in ("approve", "reject"):
-            return ("Usage: /essence approve <id> or /essence reject <id>. "
+        if len(words) != 2 or words[0] not in ("approve", "reject", "undo"):
+            return ("Usage: /essence approve <id>, /essence reject <id> or /essence undo <id>. "
                     "Ask your agent what Essence learned to see the ids.")
         if not hasattr(self, "store"):
             from hermes_constants import get_hermes_home
 
             self.initialize("", hermes_home=get_hermes_home())
         try:
-            result = decide(self.store, self.profile, words[1], words[0])
+            documents = ", ".join(decide(self.store, self.profile, words[1], words[0])) or "your notes"
         except EssenceError as exc:
             return f"Essence could not {words[0]} {words[1]}: {exc}"
-        if result["status"] == "approved":
-            self.changed()
-            return f"Approved {words[1]}. It is in the portrait now."
-        return f"Rejected {words[1]}. The portrait is unchanged."
+        if words[0] == "reject":
+            return f"Rejected {words[1]}. Nothing was changed."
+        self.changed()
+        if words[0] == "undo":
+            return f"Undid {words[1]}. {documents} is as it was before."
+        return f"Approved {words[1]}. It is in {documents} now."
 
     def get_tool_schemas(self):
         return [{"name": name, "description": description, "parameters": {
@@ -299,8 +318,8 @@ def register(ctx):
     if not hosted:
         ctx.register_hook("pre_llm_call", _remember)
         ctx.register_hook("post_compaction", _refresh)
-        ctx.register_command("essence", provider.command, description="Approve or reject what Essence learned",
-                             args_hint="approve|reject <id>")
+        ctx.register_command("essence", provider.command, description="Approve, reject or undo what Essence learned",
+                             args_hint="approve|reject|undo <id>")
         if settings.get("learning", True):
             ctx.register_hook("post_llm_call", _capture)
             ctx.register_hook("on_session_end", _settle)

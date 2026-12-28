@@ -7,7 +7,7 @@ import subprocess
 import sys
 from threading import RLock
 
-VERSION = "5.0.0"
+VERSION = "6.0.0"
 # Hermes spills plugin context over 10,000 characters by default.
 SYNC_BUDGET = 9_500
 CORE_BUDGET = 4_096
@@ -20,11 +20,11 @@ HEADER_BUDGET = 1_792
 MATCH_BUDGET = 1_820
 # The sketches leave at least this much for a matching landscape.
 MATCH_LEAST = 512
-# Portrait sections automatic learning appends to: communication, active context, lessons.
+# Portrait sections Essence 5 and earlier learned into: communication, active context, lessons.
 LEARNED_SECTIONS = ("2", "4", "5")
 SECTION = re.compile(r"(?m)^### (\d+)\.[^\n]*\n")
 IDENTITY = re.compile(r"### 1\. IDENTITY[^\n]*\n(.*)", re.S)
-KINDS = ("portrait", "landscape", "stroke", "brush", "month")
+KINDS = ("portrait", "landscape", "cards", "history", "stroke", "brush", "month")
 
 # What the agent reads above its memory. Trailcam says the same in its identity-instructions.md.
 EMPTY_IDENTITY = (
@@ -152,7 +152,7 @@ class Store:
         return result["items"]
 
     def learned(self):
-        """The newest lines of the sections learning writes, so the next session sees what was learned."""
+        """The newest lines an older Essence learned into the portrait, so every session keeps seeing them."""
         text, cursor, revision = "", 0, None
         while cursor is not None and not re.search(r"(?m)^### 6\. ", text):
             page = self.read("portrait", cursor)
@@ -171,6 +171,16 @@ class Store:
                         tail = tail.partition(b"\n")[2]
                     blocks.append(head[0].strip() + "\n" + tail.decode("utf-8", "ignore").strip())
         return {"id": "portrait", "text": "\n\n".join(blocks), "omitted": True} if blocks else None
+
+    def cards(self, query, room):
+        """The best matching cards. The page that comes with them is left to select, which also knows part words."""
+        items = []
+        for item in self.call("context.select", event="input", query=query, cards=True, budgetBytes=65_536)["items"]:
+            if item["id"].startswith("cards:") and room > 0:
+                text = utf8_prefix(item["text"], room)
+                room -= len(text.encode())
+                items.append({"id": item["id"], "text": text, "omitted": text != item["text"]})
+        return items
 
     def recent_sketches(self, room):
         cursor, latest = 0, None

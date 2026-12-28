@@ -261,9 +261,16 @@ def move(root, db, event, rollback):
         swap(root, db, kind, held, live, parked)
 
 
-def check_displaced(db, event):
+def content(identity):
+    """The content hash of a file identity, or None for an absent file."""
+    return identity and identity[7]
+
+
+def check_displaced(db, event, committed=False):
+    """A committed event compares content only: copying or restoring a store gives its files new inodes and times."""
     for k, (before, _) in event['images'].items():
-        if identity_at(db, slot(event, k), k) != before:
+        seen = identity_at(db, slot(event, k), k)
+        if (content(seen) != content(before)) if committed else (seen != before):
             raise StoreError('conflict', 'A displaced file changed. Both versions are retained in the store.')
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import unicodedata
 
 import essence_cards as cards
 import essence_pages as pages
@@ -17,14 +18,16 @@ from essence_platform import exchange
 from essence_proposal import image
 
 
-FOLDERS = {'portrait': None, 'landscape': 'landscapes', 'stroke': 'strokes', 'brush': 'brushes', 'month': 'sketchbook',
-           'cards': 'cards', 'history': 'history'}
-LIMIT = {'portrait': 256_000, 'landscape': 256_000, 'month': 16 * 1024 * 1024, 'stroke': 128_000, 'brush': 128_000,
-         'cards': 256_000, 'history': 4 * 1024 * 1024}
+FOLDERS = {'portrait': None, 'stories': None, 'landscape': 'landscapes', 'stroke': 'strokes', 'brush': 'brushes',
+           'month': 'sketchbook', 'cards': 'cards', 'history': 'history'}
+LIMIT = {'portrait': 256_000, 'stories': 4 * 1024 * 1024, 'landscape': 256_000, 'month': 16 * 1024 * 1024,
+         'stroke': 128_000, 'brush': 128_000, 'cards': 256_000, 'history': 4 * 1024 * 1024}
+# The two kinds that are one file in the store itself. Stories is optional and has no write operation.
+SINGLE = {'portrait': 'portrait.md', 'stories': 'stories.md'}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
 CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1, 'cards': 1,
-                'landscapeList': 1, 'landscapeShortlist': 1}
+                'landscapeList': 1, 'landscapeShortlist': 1, 'stories': 1, 'userName': 1}
 # A landscape page up to this many characters is handed over whole; of a longer one, only the start.
 WHOLE_PAGE, PAGE_START, BEST_CARDS = 10_000, 3_072, 5
 
@@ -52,10 +55,10 @@ def integer(value, low, high):
 
 def split_id(identifier):
     text(identifier, 150)
-    if identifier == 'portrait':
-        return 'portrait', 'portrait.md'
+    if identifier in SINGLE:
+        return identifier, SINGLE[identifier]
     kind, sep, slug = identifier.partition(':')
-    if not sep or kind not in FOLDERS or kind == 'portrait' or not SLUG.fullmatch(slug):
+    if not sep or kind not in FOLDERS or kind in SINGLE or not SLUG.fullmatch(slug):
         invalid()
     if kind == 'month' and not store.MONTH.fullmatch(slug + '.md'):
         invalid()
@@ -64,7 +67,7 @@ def split_id(identifier):
 
 @contextmanager
 def folder(root, kind):
-    if kind == 'portrait':
+    if kind in SINGLE:
         yield root
     else:
         with store.fd_at(root, FOLDERS[kind], os.O_RDONLY | os.O_DIRECTORY) as fd:
@@ -107,6 +110,8 @@ def edit_base(root, identifier, revision):
 def ids(root, kind):
     if kind == 'portrait':
         return ['portrait']
+    if kind == 'stories':
+        return ['stories'] if SINGLE[kind] in store.names_at(root) else []
     try:
         with folder(root, kind) as fd:
             return [kind + ':' + name[:-3] for name in store.names_at(fd) if name.endswith('.md')
@@ -121,6 +126,8 @@ def portrait_section(portrait, index):
         heads = section_heads(portrait)
     except InvalidPortrait:
         return ''
+    if index >= len(heads):
+        return ''  # A portrait that holds only the Identity.
     return portrait[heads[index].start():heads[index + 1].start() if index + 1 < len(heads) else None]
 
 
@@ -166,7 +173,7 @@ def landscape_state(root, leaf, data):
 
 def info(root, identifier, fallback):
     kind, leaf = split_id(identifier)
-    item = {'id': identifier, 'kind': kind, 'title': 'Portrait' if kind == 'portrait' else leaf[:-3]}
+    item = {'id': identifier, 'kind': kind, 'title': kind.title() if kind in SINGLE else leaf[:-3]}
     with folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
         store.private_file(fd, LIMIT[kind])
         if kind in ('month', 'cards', 'history'):
@@ -440,6 +447,69 @@ def browse_create(a):
     return {'id': identifier, 'baseHash': base}
 
 
+def save_portrait(a, change):
+    """Journal the portrait that change(root, bytes) returns. history.undo takes the returned transactionId."""
+    import essence_changes as changes
+    import essence_journal as journal
+    with changes.transaction(a, create=True) as (root, db, identity, _):
+        before, portrait_id = journal.image(root, *journal.FILES['portrait'])
+        if before is None:
+            store.unsafe('portrait.md', 'missing')
+        after = change(root, before)
+        event = {'kind': 'edit', 'transactionId': changes.opaque()}
+        journal.commit(root, db, identity, journal.event_names(db), event,
+                       {'portrait': (before, after)}, {'portrait': portrait_id})
+        return {'id': 'portrait', 'baseHash': edit_base(root, 'portrait', hashed(after)),
+                'transactionId': event['transactionId']}
+
+
+# The one line of the portrait an agent may change: the first line under the Identity heading.
+NAME_LABEL = "**The user's name:** "
+NAME_FIELD = re.compile(r'### 1\. IDENTITY[ \t]*\r?\n(?:[ \t]*\r?\n)*' + re.escape(NAME_LABEL) + r'([^\r\n]*)')
+# Letters and marks that show nothing: they could hide text in a name.
+INVISIBLE = re.compile('[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]')
+
+
+def plain_name(value):
+    """A person's name and nothing else, so this can never write other text into the Identity."""
+    from essence_proposal_schema import CREDENTIAL, _scan
+    if (not isinstance(value, str) or not 1 <= len(value) <= 80 or value != ' '.join(value.split())
+            or len(value.split()) > 8 or not any(c.isalpha() for c in value) or INVISIBLE.search(value)
+            or any(unicodedata.category(c)[0] not in 'LM' and not c.isdecimal() and c not in " .,'’-" for c in value)
+            or re.search(r'\w\.\w{2}', value)  # A web address.
+            or any(p.search(value) for p in (_scan.INSTRUCTION, _scan.SECRET, CREDENTIAL))):
+        raise store.StoreError('invalid_request', "Send only the user's name: one line, at most 80 characters and "
+                               '8 words, with letters, digits, spaces, periods, commas, apostrophes and hyphens.')
+    return value
+
+
+def set_name(a):
+    """Put the user's name in its field of the Identity. Every other byte of the portrait stays."""
+    name = plain_name(a['name'])
+
+    def change(root, before):
+        content = decoded(before)
+        identity = portrait_section(content, 0)
+        field = NAME_FIELD.match(identity)
+        if not field or content.count(NAME_LABEL.strip()) != 1:
+            raise store.StoreError('refused', f'The Identity needs one line "{NAME_LABEL}..." right under its heading. '
+                                   'Nothing was changed.')
+        old = field[1].rstrip(' \t')
+        try:
+            if old:
+                plain_name(old)
+        except store.StoreError:
+            raise store.StoreError('refused', 'The name line holds more than a plain name. Edit the portrait yourself. '
+                                   'Nothing was changed.') from None
+        start = content.index(identity)
+        named = identity[:field.start(1)] + name + identity[field.start(1) + len(old):]
+        after = content[:start] + named + content[start + len(identity):]
+        if portrait_section(after, 0) != named or len(after.encode()) > LIMIT['portrait']:
+            raise store.StoreError('refused', 'The portrait would not be valid with this name. Nothing was changed.')
+        return after.encode()
+    return save_portrait(a, change)
+
+
 def browse_edit(a):
     identifier = a['id']
     kind, leaf = split_id(identifier)
@@ -447,24 +517,18 @@ def browse_edit(a):
         invalid()
     text(a['baseHash'], 64)
     if kind == 'portrait':
-        import essence_changes as changes
-        import essence_journal as journal
         from essence_proposal_schema import InvalidPortrait, MAX_PORTRAIT, section_heads
         content = text(a['text'], MAX_PORTRAIT)
         try:
             section_heads(content)
         except InvalidPortrait:
-            raise store.StoreError('invalid_request', 'Keep the eleven visible portrait section headings in order.')
-        after = content.encode()
-        with changes.transaction(a, create=True) as (root, db, identity, _):
-            before, portrait_id = journal.image(root, *journal.FILES['portrait'])
+            raise store.StoreError('invalid_request', 'Keep the heading ### 1. IDENTITY visible. '
+                                   'A portrait has that section alone, or all eleven in order.')
+        def change(root, before):
             if edit_base(root, identifier, hashed(before)) != a['baseHash']:
                 store.conflict('This portrait changed. Open it again before editing.')
-            event = {'kind': 'edit', 'transactionId': changes.opaque()}
-            journal.commit(root, db, identity, journal.event_names(db), event,
-                           {'portrait': (before, after)}, {'portrait': portrait_id})
-            base = edit_base(root, identifier, hashed(after))
-        return {'id': identifier, 'baseHash': base}
+            return content.encode()
+        return save_portrait(a, change)
     with store.open_store(a['path'], exclusive=True) as root:
         store.require_native(root)
         with folder(root, kind) as fd:
@@ -631,7 +695,8 @@ def context_select(a):
                         break
         else:
             portrait = read_bytes(root, 'portrait')
-            snapshots['portrait'] = portrait_section(decoded(portrait), 0).encode()
+            identity = snapshots['portrait'] = portrait_section(decoded(portrait), 0).encode()
+            more = not identity or not portrait.endswith(identity)  # Sections after the Identity.
             selected = ['portrait'] + ([action] if action else [])
             if list_bytes:
                 extra['landscapeList'] = landscape_list(root, list_bytes)
@@ -646,13 +711,12 @@ def context_select(a):
                 data = snapshots[i] if i in snapshots else read_bytes(root, i)
                 if with_cards and i == action:
                     data = cards.aged(decoded(data), cards.now()).encode()
-                whole_size = len(portrait) if i == 'portrait' else len(data)
             except FileNotFoundError:
                 omitted.append(i)
                 continue
             share = max(1, budget // (min(len(selected), 16) - n))
             end = page_end(data, share)
-            items.append({'id': i, 'text': decoded(data[:end]), 'omitted': end < whole_size})
+            items.append({'id': i, 'text': decoded(data[:end]), 'omitted': end < len(data) or i == 'portrait' and more})
             budget -= end
         if sketch_bytes:
             items.extend(recent_sketches(root, sketch_bytes))
@@ -680,7 +744,7 @@ SEARCH_FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(.*)\Z')
 
 
 def matching_lines(root, term):
-    for kind in ('portrait', 'landscape', 'cards', 'month', 'history'):
+    for kind in ('portrait', 'stories', 'landscape', 'cards', 'month', 'history'):
         for identifier in sorted(ids(root, kind)):
             _, leaf = split_id(identifier)
             file = f'{FOLDERS[kind]}/{leaf}' if FOLDERS[kind] else leaf
@@ -736,10 +800,11 @@ def browse_search(a):
 
 OPERATIONS = {'browse.list': browse_list, 'browse.read': browse_read, 'browse.create': browse_create,
               'browse.edit': browse_edit, 'browse.triggers': browse_edit, 'browse.search': browse_search,
-              'context.select': context_select, 'cards.before': cards_before}
+              'portrait.setName': set_name, 'context.select': context_select, 'cards.before': cards_before}
 REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.create': {'path', 'kind', 'slug', 'title'},
             'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
-            'browse.search': {'path', 'query'}, 'context.select': {'path', 'event'}, 'cards.before': {'path'}}
+            'browse.search': {'path', 'query'}, 'portrait.setName': {'path', 'name'},
+            'context.select': {'path', 'event'}, 'cards.before': {'path'}}
 OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query', 'section', 'ages'}, 'browse.create': {'triggers'},
             'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes', 'cards',
                                                                        'listBytes', 'shortlist', 'conversation', 'counts', 'landscape'},

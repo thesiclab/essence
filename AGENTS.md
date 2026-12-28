@@ -79,7 +79,7 @@ cd site && npm install && npm run build     # also: npm run dev, npm run preview
 
 - Hooks read their JSON from stdin. Do not switch to environment variables.
 - A portrait has `### 1. IDENTITY` alone or all eleven headings in order, in the exact form `### N. NAME`. The engine and the session-start hook look for `### 1. IDENTITY`.
-- Learning never reads the portrait as a target and never writes to it. This holds for the engine and for `essence-synthesize.sh`. The Hermes adapter carries its own copy of an older engine and still learns into the portrait.
+- Learning never reads the portrait as a target and never writes to it. This holds for the engine, for `essence-synthesize.sh` and for the Hermes adapter, which carries its own copy of a released engine in `adapters/hermes/companion/`.
 - `essence-synthesize.sh` finds `essence-reduce.py` in its own folder. Install them together.
 - `essence-synthesize.sh` uses GNU `stat -c` and `BASHPID`. It is not tested on macOS.
 - The session-start hook prints `~/.claude/essence/portrait.md` in its read instruction, even when `ESSENCE_DIR` is set.

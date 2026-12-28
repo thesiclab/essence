@@ -1,7 +1,7 @@
 """Project learning history and point back to Hermes's original session store."""
 from contextlib import ExitStack, contextmanager
 
-from .store import EssenceError
+from .learning import decisions, owned
 
 
 @contextmanager
@@ -21,7 +21,8 @@ def sources(home):
 
         def locate(source):
             session, first, last = source["sessionId"], source["start"], source["end"]
-            if (reader is None or source["branchId"] != session
+            # A "remember this" record has a branch of its own beside the session's.
+            if (reader is None or source["branchId"] not in (session, f"{session}:remember:0")
                     or source["firstId"] != str(first) or source["lastId"] != str(last)):
                 return {"status": "unavailable", "firstRow": first, "lastRow": last}
             try:
@@ -40,10 +41,8 @@ def sources(home):
 
 def learned(store, profile, args, locate):
     if proposal := args.get("proposalId"):
-        review = store.call("proposal.review", proposalId=proposal)
-        if review["source"]["profileId"] != profile:
-            raise EssenceError("No such proposal in this profile.")
-        return present(review, locate)
+        review = owned(store, profile, proposal)
+        return present(review, decisions(store, profile, {proposal}), locate)
     offset = args.get("offset", 0)
     if args.get("native"):
         page = store.call("learning.hostReceipts", profileId=profile, offset=offset)
@@ -51,10 +50,14 @@ def learned(store, profile, args, locate):
                   "source": locate(row["source"])} for row in page["items"]]
     else:
         page = store.call("proposal.list", profileId=profile, offset=offset, limit=8)
-        items = [present(store.call("proposal.review", proposalId=row["proposalId"]), locate) for row in page["items"]]
+        decided = decisions(store, profile, {row["proposalId"] for row in page["items"] if row["status"] != "pending"})
+        items = [present(store.call("proposal.review", proposalId=row["proposalId"]), decided, locate)
+                 for row in page["items"]]
     return {"items": items, "nextOffset": page["nextOffset"], "status": "changes" if items else "no_changes"}
 
 
-def present(review, locate):
-    return {"proposalId": review["proposalId"], "outcome": {"approved": "saved", "pending": "proposed",
-            "rejected": "refused"}[review["status"]], "changes": review["changes"], "source": locate(review["source"])}
+def present(review, decided, locate):
+    undone = decided.get(review["proposalId"], {}).get("kind") == "undo"
+    return {"proposalId": review["proposalId"], "outcome": "undone" if undone else {"approved": "saved",
+            "pending": "proposed", "rejected": "refused"}[review["status"]], "changes": review["changes"],
+            "source": locate(review["source"])}

@@ -4,6 +4,19 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- Essence for Hermes learns into landscapes and their cards, never into the portrait, and carries the companion files of Essence 6.0.0 (#156).
+  - Existing portraits and landscapes stay as they are, and nothing in them is removed. Changes made by the older version can still be read and undone.
+  - What only adds is saved at once. A change to a card or line that is already there waits for `/essence approve`.
+  - A message that starts with "remember this" becomes a card instead of an entry in Hermes's `MEMORY.md`. When no landscape matches, it is not saved and the agent is told so with the next message. Entries already in `MEMORY.md` stay there.
+  - A suggestion that still waits to change the portrait can only be rejected. To keep it, add the line to the portrait file yourself.
+
+### Added
+
+- `/essence undo <id>` in Hermes takes back a change that Essence learned (#156).
+- In Hermes, matching cards come with a message, and `essence_read` opens and lists cards and history (#156).
+
 ## [6.0.0] - 2026-12-27
 
 ### Changed

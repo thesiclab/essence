@@ -1,25 +1,21 @@
-"""Rules every host shares for learning facts from the person's own words. Pure standard-library code: the
-Hermes adapter imports this file from its bundled companion; native hosts reach it through the protocol."""
+"""Rules for learning from the person's own words. Pure standard-library code: the Hermes adapter imports this file
+from its bundled companion (quote, duplicate and label rules); native hosts reach it through the protocol."""
 import re
 
 LABELS = ('change', 'correction', 'ambiguous')
 MAX_SPAN = 500
 MAX_PENDING = 20
 REMEMBER = re.compile(r'\Aremember this(?:[ \t]*:[ \t]?|[ \t]*\r?\n)([\s\S]+)\Z', re.I)
-# Where a "remember this" note goes on a native store: facts that stay true for weeks.
-REMEMBER_SECTION = 'active-context'
-# The reasons Essence writes on a learned fact. A "Suggested" fact waits for review.
+# The reasons on a learned fact. In a record of Essence 5 or earlier, a "Suggested" fact waits for review.
 REASON = re.compile(r'(Confirmed|Suggested) (change|correction|ambiguous): (?:verbatim user statement|you asked to remember this)\Z')
 REMEMBERED = 'Confirmed change: you asked to remember this'
-# What the model sees in place of a "remember this" message: it is saved without a model.
-SAVED = '[saved with remember this]'
 # A sentence shorter than this is never treated as repeated memory: "Yes." or "Done." say nothing new anyway.
 ECHO_MIN = 24
 SENTENCE = re.compile(r'(?<=[.!?:;])\s+|["“”]')
 
 
 def explicit_text(text):
-    """The words after a leading "remember this", or None. Such a message is saved as it is, never inferred from."""
+    """The words after a leading "remember this", or None. learning.remember saves them as they are."""
     match = REMEMBER.fullmatch(text)
     return match[1] if match and match[1].strip() else None
 
@@ -61,8 +57,7 @@ def label(reason_text):
 
 
 def fact_record(record):
-    """True for a proposal whose edits only append learned facts to portrait sections. Approving one applies
-    the facts to the portrait as it is then, so a fact that waited for review still lands after other changes."""
+    """True for a record of Essence 5 or earlier whose edits only append learned facts to portrait sections."""
     edits = record['edits']
     return (record.get('schemaVersion', 1) == 2 and bool(edits) and all(
         'append' in e and e['documentId'] == 'portrait' and e['sectionId'] != 'landscapes'
@@ -115,51 +110,3 @@ def without_echo(text, memory):
         elif ' '.join(kept).strip():
             lines.append(' '.join(p.strip() for p in kept if p.strip()))
     return '\n'.join(lines).strip() or '[repeated memory left out]'
-
-
-class Invalid(Exception):
-    """The answer does not have the facts shape."""
-
-
-FIELDS = {'message', 'sectionId', 'kind', 'span', 'conflicts'}
-# A host may add "hold": true to make a fact wait for review under a stricter rule of its own; never less.
-OPTIONAL = {'hold'}
-
-
-def checked(items, messages, sections, known):
-    """Check facts against the user messages they quote. `sections` are the portrait sections facts may go to,
-    `known` maps a section to the ids of the facts there that wait for review, the only ones a fact may name as
-    the one it contradicts or replaces (conflicts). Returns (facts, skipped); each fact is
-    {message, sectionId, label, span, held}. A wrong shape raises Invalid; a fact its message does not back
-    is skipped with a fixed reason."""
-    if not isinstance(items, list) or len(items) > sum(m['role'] == 'user' for m in messages):
-        raise Invalid()
-    facts, skipped, used = [], [], set()
-    for index, item in enumerate(items):
-        if (not isinstance(item, dict) or not FIELDS <= item.keys() <= FIELDS | OPTIONAL
-                or type(item.get('hold', False)) is not bool or type(item['message']) is not int
-                or item['sectionId'] not in sections or item['kind'] not in LABELS
-                or not isinstance(item['span'], str)
-                or not (item['conflicts'] is None or isinstance(item['conflicts'], str))):
-            raise Invalid()
-        number, section, span, conflicts = item['message'], item['sectionId'], item['span'], item['conflicts']
-        message = messages[number] if 0 <= number < len(messages) else None
-        why = None
-        if message is None or message['role'] != 'user':
-            why = 'not a user message'
-        elif number in used:
-            why = 'one fact per user message'
-        elif explicit_text(message['text']) is not None:
-            why = 'saved as remember this'
-        elif not plain_span(span) or not whole_sentence(span, message['text']):
-            why = 'quote not found in the message'
-        elif conflicts is not None and conflicts not in known.get(section, ()):
-            why = 'conflict names no pending fact in that section'
-        if why:
-            skipped.append({'fact': index, 'reason': why})
-            continue
-        used.add(number)
-        facts.append({'message': number, 'sectionId': section, 'label': item['kind'], 'span': span,
-                      'held': waits(item['kind'], conflicts, item.get('hold', False))})
-    return facts, skipped
-
