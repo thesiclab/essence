@@ -4,6 +4,8 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-27
+
 ### Changed
 
 - **Breaking:** The portrait holds the Identity only, and learning never touches it (#145).
