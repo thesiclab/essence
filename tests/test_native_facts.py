@@ -7,7 +7,6 @@ from pathlib import Path
 import test_native_proposals as protocol
 
 MODEL = dict(provider='fixture', id='example')
-SAVED = '[saved with remember this]'
 
 
 class Facts(unittest.TestCase):
@@ -42,7 +41,7 @@ class Facts(unittest.TestCase):
         answer = dict(schemaVersion=2, requestHash=prompt['requestHash'], edits=[], suggestions=[])
         return prompt, answer, dict(base, snapshotId=prepared['snapshotId'])
 
-    def test_remember_this_becomes_a_card_once_and_is_hidden_from_the_model(self):
+    def test_remember_this_becomes_a_card_once_and_learning_sees_the_message(self):
         words = 'Pears go out from `main` only:  ask   Rosa first.'
         messages = [dict(role='user', text=f'Remember this: {words}'), dict(role='assistant', text='Saved.')]
         entries = [dict(source=self.source(1), text=messages[0]['text']),
@@ -59,8 +58,7 @@ class Facts(unittest.TestCase):
         self.assertEqual(remember(), 0)  # Undone stays undone.
         for cards in (False, True):
             prompt, _, _ = self.prepare(messages, cards=cards)
-            self.assertEqual(prompt['messages'][0]['text'], SAVED)
-            self.assertNotIn('Rosa', json.dumps(prompt))
+            self.assertEqual(prompt['messages'][0], messages[0])
 
     def test_remember_this_without_cards_is_refused(self):
         entries = [dict(source=self.source(1), text='Remember this: the pears are for Rosa.')]

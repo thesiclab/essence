@@ -15,6 +15,7 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
   - The Claude Code synthesis hook updates landscapes only. A run that changes the portrait is rejected. A changed `stories.md` is put back, as strokes and brushes are. Every version that is put back is kept in `rejected/<time>/`, and the log names it. Without a landscape no run starts. `ESSENCE_PORTRAIT_MAX` now only sets the size warning at session start.
   - Essence for Hermes is unchanged. It carries its own copy of Essence 5.0.0 and still learns into the portrait.
 - A new store starts with the Identity in `templates/portrait.md` instead of an empty portrait. Existing portraits stay as they are (#145).
+- Learning sees a message that starts with "remember this" like any other message. `learning.remember` works as before (#154).
 
 ### Added
 

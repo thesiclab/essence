@@ -454,7 +454,7 @@
     },
     "facts": {
       "capability": 1,
-      "notes": "With facts: true on proposal.prepare, validate and record, a \"remember this\" message reaches the model as \"[saved with remember this]\", and the agent's text loses the sentences it repeated from memory. Pass the same messages to validate and record. The answer has edits and suggestions only."
+      "notes": "With facts: true on proposal.prepare, validate and record, the agent's text loses the sentences it repeated from memory. The person's messages reach the model unchanged, also one that starts with \"remember this\". Pass the same messages to validate and record. The answer has edits and suggestions only."
     }
   }
 }

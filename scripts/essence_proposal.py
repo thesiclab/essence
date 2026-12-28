@@ -54,8 +54,8 @@ def version(args):
 
 
 def facts_run(args):
-    """A facts run (capability facts: 1): the model does not see again what is saved already or repeated from memory,
-    and the answer is checked against the very messages prepared."""
+    """A facts run (capability facts: 1): the model does not see again what the agent repeated from memory, and the
+    answer is checked against the very messages prepared."""
     value = args.get('facts', False)
     schema.require(type(value) is bool and (not value or version(args) == learning.VERSION))
     return value
@@ -198,11 +198,10 @@ def memory_corpus(fd, known):
 
 
 def model_view(fd, messages, known):
-    """What the model reads in a facts run: a "remember this" message is already saved, and agent text loses
-    the sentences it repeated from memory, so neither is learned again."""
+    """What the model reads in a facts run: agent text loses the sentences it repeated from memory, so they are
+    not learned again."""
     memory = memory_corpus(fd, known)
-    return [{'role': m['role'], 'text': facts.SAVED if m['role'] == 'user' and facts.explicit_text(m['text'])
-             is not None else m['text'] if m['role'] == 'user' else facts.without_echo(m['text'], memory)}
+    return [{'role': m['role'], 'text': m['text'] if m['role'] == 'user' else facts.without_echo(m['text'], memory)}
             for m in messages]
 
 

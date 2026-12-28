@@ -9,15 +9,13 @@ REMEMBER = re.compile(r'\Aremember this(?:[ \t]*:[ \t]?|[ \t]*\r?\n)([\s\S]+)\Z'
 # The reasons on a learned fact. In a record of Essence 5 or earlier, a "Suggested" fact waits for review.
 REASON = re.compile(r'(Confirmed|Suggested) (change|correction|ambiguous): (?:verbatim user statement|you asked to remember this)\Z')
 REMEMBERED = 'Confirmed change: you asked to remember this'
-# What the model sees in place of a "remember this" message: it is saved without a model.
-SAVED = '[saved with remember this]'
 # A sentence shorter than this is never treated as repeated memory: "Yes." or "Done." say nothing new anyway.
 ECHO_MIN = 24
 SENTENCE = re.compile(r'(?<=[.!?:;])\s+|["“”]')
 
 
 def explicit_text(text):
-    """The words after a leading "remember this", or None. Such a message is saved as it is, never inferred from."""
+    """The words after a leading "remember this", or None. learning.remember saves them as they are."""
     match = REMEMBER.fullmatch(text)
     return match[1] if match and match[1].strip() else None
 
