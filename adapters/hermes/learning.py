@@ -185,10 +185,19 @@ def save_explicit(store, profile, turn, action=None):
     return Receipt("nothing_to_learn", "duplicate")
 
 
+def repeated(change):
+    """The title of the existing card a change only counts again, else None. The companion shows no text before it."""
+    mark = "Came up again: "
+    if change["documentId"].startswith("cards:") and change["after"].startswith(mark):
+        return change["after"][len(mark):]
+    return None
+
+
 def settle_proposal(store, proposal):
     """Save what only adds. A change to text that is already there waits for the person."""
     review = store.call("proposal.review", proposalId=proposal)
-    if any(change["before"] or change["documentId"] == "portrait" for change in review["changes"]):
+    if any(change["before"] or change["documentId"] == "portrait" or repeated(change) is not None
+           for change in review["changes"]):
         return Receipt("proposed", "review_required", proposal=proposal)
     result = store.call("proposal.approve", proposalId=proposal)
     if result["status"] == "approved":
@@ -220,8 +229,8 @@ def edit_of(change):
     kind, _, slug = change["documentId"].partition(":")
     before, after, target = change["before"], change["after"], "landscape:" + slug
     if kind == "cards":
-        if after.startswith("Came up again: "):
-            return target, {"card": {"kind": "same", "old": after.partition(": ")[2]}}
+        if (title := repeated(change)) is not None:
+            return target, {"card": {"kind": "same", "old": title}}
         title, words, text = after.split("\n", 2)
         card = {"title": title[3:], "words": words.removeprefix("Words: ").split(", "), "text": text}
         return target, {"card": {"kind": "replace", "old": before[3:], **card} if before else {"kind": "new", **card}}

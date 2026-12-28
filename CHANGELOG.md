@@ -6,9 +6,9 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ### Changed
 
-- Essence for Hermes learns into landscapes and their cards, never into the portrait, and carries the companion files of Essence 6.0.0 (#156).
+- **Breaking:** Essence for Hermes learns into landscapes and their cards, never into the portrait, and "remember this" no longer goes to Hermes's `MEMORY.md`. It carries the companion files of Essence 6.0.0 (#156).
   - Existing portraits and landscapes stay as they are, and nothing in them is removed. Changes made by the older version can still be read and undone.
-  - What only adds is saved at once. A change to a card or line that is already there waits for `/essence approve`.
+  - What only adds is saved at once. A change to a card or line that is already there waits for `/essence approve`, also when a lesson comes up again and only the count and date of its card would change.
   - A message that starts with "remember this" becomes a card instead of an entry in Hermes's `MEMORY.md`. When no landscape matches, it is not saved and the agent is told so with the next message. Entries already in `MEMORY.md` stay there.
   - A suggestion that still waits to change the portrait can only be rejected. To keep it, add the line to the portrait file yourself.
   - A new Hermes agent starts with a blank Identity and writes its own, as before. This is unlike a new store in 6.0.0, which starts with the Identity in `templates/portrait.md`. Existing agents keep theirs.

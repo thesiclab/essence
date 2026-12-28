@@ -550,6 +550,36 @@ class NativeEssence(unittest.TestCase):
         self.assertIn("Approved", plugin.command(f"approve {proposal}"))
         self.assertEqual(self.cards(plugin).count(text), 1)
 
+    def test_a_lesson_that_comes_up_again_waits_and_leaves_its_card_as_it_is(self):
+        again = {"card": {"kind": "same", "old": "Watering day"}}
+        shed = card("Shed", "The shed is locked.", "shed")
+        for name, remark, edits in (("plain", "", [again]), ("remark", " checked by Max", [again]),
+                                    ("beside-a-new-card", " checked by Max", [shed, again])):
+            with self.subTest(name=name):
+                plugin = self.orchard(name)
+                plugin.learn(typed("The pears get water on Mondays."),
+                             model(("landscape:orchard", card("Watering day", "Water on Mondays.", "water"))))
+                file = Path(plugin.store.path) / "cards" / "orchard.md"
+                file.write_text("".join(line + remark + "\n" if line.startswith("Updated:") else line + "\n"
+                                        for line in file.read_text().splitlines()))
+                before = self.files(plugin)
+                receipt = plugin.learn(typed("As I said, the pears get water on Mondays.", 3),
+                                       model(*(("landscape:orchard", edit) for edit in edits)))
+                self.assertEqual(self.files(plugin), before)
+                self.assertEqual((receipt.outcome, receipt.reason), ("proposed", "review_required"))
+                entry = self.tool(plugin, "essence_learned", proposalId=receipt.proposal)
+                self.assertEqual(entry["outcome"], "proposed")
+                shown = entry["changes"][-1]["after"]
+                for words in ('"Watering day"', "raises its Count: by one", "sets its Updated: line", "is removed"):
+                    self.assertIn(words, shown)
+                self.assertIn("Approved", plugin.command(f"approve {receipt.proposal}"))
+                self.assertIn("Count: 2\n", self.cards(plugin))
+                self.assertIn("Water on Mondays.", self.cards(plugin))
+                self.assertEqual("The shed is locked." in self.cards(plugin), shed in edits)
+                self.assertNotIn("checked by Max", self.cards(plugin))
+                self.assertIn("Undid", plugin.command(f"undo {receipt.proposal}"))
+                self.assertEqual(self.files(plugin), before)
+
     def test_a_typed_reject_changes_nothing(self):
         plugin = self.orchard()
         proposal, text = self.suggest(plugin)

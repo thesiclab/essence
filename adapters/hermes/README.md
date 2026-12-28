@@ -26,7 +26,7 @@ The store lives with your agent. Selected excerpts go to your existing Hermes mo
 
 What is learned goes to landscapes and their cards, never to the portrait. A lesson becomes a card of the landscape it is about. When none fits, learning can start a new landscape. It leaves out lessons about how the agent behaves with you, and it never edits strokes or brushes.
 
-What only adds is saved at once. A change to a card or line that is already there waits for you. Type one of these in the chat; `essence_learned` lists the ids. Only you can type them; the agent has no tool for it.
+What only adds is saved at once. A change to a card or line that is already there waits for you. That includes a lesson that comes up again, which raises the count and renews the date of its card. When one message brings both a new card and such a change, they wait together. Type one of these in the chat; `essence_learned` lists the ids. Only you can type them; the agent has no tool for it.
 
 - `/essence approve <id>` applies a waiting change, also when your notes changed since. If the text it changes is gone, it says so.
 - `/essence reject <id>` drops it.

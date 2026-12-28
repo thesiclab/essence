@@ -1,7 +1,7 @@
 """Project learning history and point back to Hermes's original session store."""
 from contextlib import ExitStack, contextmanager
 
-from .learning import decisions, owned
+from .learning import decisions, owned, repeated
 
 
 @contextmanager
@@ -56,8 +56,17 @@ def learned(store, profile, args, locate):
     return {"items": items, "nextOffset": page["nextOffset"], "status": "changes" if items else "no_changes"}
 
 
+def plain(change):
+    """A change as the person reads it. The companion names only the title of a card that came up again."""
+    if (title := repeated(change)) is None:
+        return change
+    return {**change, "after": f'The lesson of the card "{title}" came up again. This raises its Count: by one and sets '
+                               "its Updated: line to the time it is saved. A remark written on those two lines is "
+                               "removed. The text of the card stays."}
+
+
 def present(review, decided, locate):
     undone = decided.get(review["proposalId"], {}).get("kind") == "undo"
     return {"proposalId": review["proposalId"], "outcome": "undone" if undone else {"approved": "saved",
-            "pending": "proposed", "rejected": "refused"}[review["status"]], "changes": review["changes"],
-            "source": locate(review["source"])}
+            "pending": "proposed", "rejected": "refused"}[review["status"]],
+            "changes": [plain(change) for change in review["changes"]], "source": locate(review["source"])}
