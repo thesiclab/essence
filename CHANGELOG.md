@@ -12,6 +12,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
   - A stroke or brush with a link to a new web host is refused, and the refusal lists the new hosts in `newHosts`. After the person's yes, the host sends them in `allowHosts`. Everything else the scan finds stays refused.
   - Once a store holds a save, Essence 7.0.0 and older can still read it and edit the portrait, but they refuse its change history with `unsafe_store`. They can no longer learn or undo there, also after the save is undone. Restart every open session at the update.
 
+### Fixed
+
+- The scan of new text reads the host a link really opens, also when the link has a user name part or a host with other letters (#146).
+
 ## [7.0.0] - 2026-12-28
 
 ### Changed
