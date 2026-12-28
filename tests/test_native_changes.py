@@ -3,6 +3,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -341,6 +342,55 @@ j.move = write_old''')
         self.assertEqual(self.doc.read_bytes(), applied)
         held, = (self.root/'.essence-state').glob('held-*-portrait')
         self.assertEqual(held.read_bytes(), self.original+b'Late editor note.')
+
+    def move_to_copy(self):
+        """Continue on a copy of the store, as after a restore: new inodes and other modification times."""
+        copy = self.root.with_name('copy')
+        shutil.copytree(self.root, copy)
+        for path in copy.rglob('*'):
+            os.utime(path, (1_700_000_000, 1_700_000_000))
+        self.root, self.doc = copy, copy/'portrait.md'
+
+    def test_copied_store_reads_history_learns_and_undoes_an_older_change(self):
+        args = self.stage_args(1)
+        self.ok('proposal.approve', proposalId=self.record(**args))
+        tid = self.history()[0]['transactionId']
+        applied = self.doc.read_bytes()
+        self.move_to_copy()
+        self.assertEqual(self.ok('proposal.status', source=args['source'])['status'], 'approved')
+        self.assertEqual([i['status'] for i in self.ok('proposal.list', profileId='demo')['items']], ['approved'])
+        self.assertEqual(self.ok('history.undo', transactionId=tid)['undoOf'], tid)
+        self.assertEqual(self.doc.read_bytes(), self.original)
+        self.ok('proposal.approve', proposalId=self.record(**self.stage_args(2)))
+        self.assertEqual(self.doc.read_bytes(), applied)
+        self.assertEqual([t['kind'] for t in self.history()], ['approve', 'undo', 'approve'])
+
+    def test_copied_store_refuses_a_changed_or_missing_kept_file(self):
+        args = self.stage_args(1)
+        self.ok('proposal.approve', proposalId=self.record(**args))
+        self.move_to_copy()
+        held, = (self.root/'.essence-state').glob('held-*-portrait')
+        held.write_bytes(self.original.swapcase())  # The same size, other content.
+        self.assertEqual(self.call('proposal.status', source=args['source'])['error']['code'], 'conflict')
+        held.write_bytes(self.original)
+        self.ok('proposal.status', source=args['source'])
+        held.unlink()
+        self.assertEqual(self.call('proposal.status', source=args['source'])['error']['code'], 'conflict')
+
+    def test_edit_during_an_undo_on_a_copied_store_is_kept(self):
+        self.ok('proposal.approve', proposalId=self.record(**self.stage_args(1)))
+        tid = self.history()[0]['transactionId']
+        self.move_to_copy()
+        applied = self.doc.read_bytes()
+        reply = self.hooked('''original = j.commit
+def edit(root, *args):
+    with os.fdopen(os.open('portrait.md', os.O_WRONLY|os.O_APPEND, dir_fd=root), 'ab') as f:
+        f.write(b'Late editor note.')
+    original(root, *args)
+j.commit = edit''', 'history.undo', transactionId=tid)
+        self.assertEqual(reply['error']['code'], 'conflict')
+        self.assertEqual(self.doc.read_bytes(), applied+b'Late editor note.')
+        self.assertEqual([t['kind'] for t in self.history()], ['approve'])
 
     def test_exchange_restores_an_external_save_between_compare_and_rename(self):
         args = self.stage_args(1)

@@ -4,6 +4,11 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- A store that was copied to another folder or restored from a backup can read its change history, learn and undo again. Essence now compares the files it kept from past changes by their content, not by inode, time or permissions. A kept file that is missing or has other content is still refused (#144).
+- Undo works when the current file has exactly the content that change wrote, also in a copied store. An edit made during the undo is still refused and kept (#144).
+
 ## [5.0.0] - 2026-12-26
 
 ### Removed

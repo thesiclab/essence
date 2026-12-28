@@ -43,7 +43,7 @@ class History:
         try:
             for name in self.names:
                 event = journal.read_event(db, name, identity)
-                journal.check_displaced(db, event)
+                journal.check_displaced(db, event, committed=True)
                 if event['kind'] == 'edit':
                     for target in event['files']:
                         self.last_writer[target] = event['transactionId']
@@ -503,8 +503,10 @@ def undo(args, preview):
         kinds = [k for k in tx['files'] if k != 'digest']
         if any(h.last_writer[k] != tx['transactionId'] for k in kinds):
             conflict('A later transaction touched these files. Its changes cannot be undone by this transaction.')
-        expected = {k: tx['images'][k][1] for k in kinds}
-        journal.check_roots(root, expected)
+        # The content must be what this change wrote. The commit then holds each file to its identity as of now.
+        expected = {k: journal.live_identity(root, k) for k in kinds}
+        if any(journal.content(expected[k]) != tx['files'][k][1] for k in kinds):
+            journal.conflict()
         files = {}
         for kind in kinds:
             before, after = (journal.load_blob(db, key, kind) for key in tx['files'][kind])
