@@ -23,7 +23,7 @@ There are two ways through the install. `./install.sh` does the mechanical part 
 - **Tokens on every prompt.** The time line is about 25 tokens. The nudge adds about 100 tokens, and only when a conversation has grown past 6 MB, then every 3 MB.
 - **A model run at every compaction and every session end.** The synthesis runs `claude -p` with the model `opus` (setting `ESSENCE_MODEL`). It runs only when the new part of the transcript holds at least 3 messages from you (`ESSENCE_MIN_MESSAGES`). Its input is bounded by the code: the transcript slice is at most 600000 bytes, and each landscape it opens at most 30000 bytes. It uses several turns with Read and Edit, so it reads some of that more than once. Its token use and its price were not measured. It is billed to the account your `claude` command logs in with.
 - **No model for the checks.** The Stop check, the nudge, the time line and the brush-rules check are local scripts. They use no model and no network.
-- **Disk.** A synthesis keeps no copies after a run that passed. When it puts a file back, it leaves the version it replaced in `~/.claude/essence/rejected/<time>/`, or in `~/.claude/essence/run/` when that folder cannot be written. Nothing deletes it.
+- **Disk.** A synthesis deletes its saved copies when it ends, unless a file could not be put back: then they stay in `~/.claude/essence/run/`. When it puts a file back, it leaves the version it replaced in `~/.claude/essence/rejected/<time>/`, or in `~/.claude/essence/run/` when that folder cannot be written. Nothing deletes it.
 
 ### Limits
 
@@ -762,7 +762,7 @@ Then match what you see:
 | `no landscape in ... to update, skipping`        | There is no landscape yet.                                         | Add one (see Growing it).                                                                                   |
 | `no transcript to read`                          | The hook got no transcript path.                                   | Run it by hand with `--transcript` (see Your first synthesis).                                              |
 
-A run that stopped in the middle can leave files in `~/.claude/essence/run/` and a lock file, `~/.claude/essence/.synthesis-running`. The files in `run/` hold parts of your conversation. If the log names a file in `run/`, or a file there starts with `rejected-`, move it somewhere else first: it can hold your own edit. This command removes both, but only when the process named in the lock has ended. Otherwise it prints `a synthesis is running; wait for it`:
+A run that stopped in the middle can leave files in `~/.claude/essence/run/` and a lock file, `~/.claude/essence/.synthesis-running`. The files in `run/` hold parts of your conversation. Look through all of them first, and move what you want to keep somewhere else: a file there can hold your own edit or the only copy of an older version, and the log only tells you about the last run. This command removes both, but only when the process named in the lock has ended. Otherwise it prints `a synthesis is running; wait for it`:
 
 ```bash
 if kill -0 "$(cat ~/.claude/essence/.synthesis-running 2>/dev/null)" 2>/dev/null; then echo "a synthesis is running; wait for it"; else rm -f ~/.claude/essence/.synthesis-running; rm -rf ~/.claude/essence/run/*; echo cleaned; fi
