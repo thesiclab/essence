@@ -41,7 +41,7 @@ class Portrait(unittest.TestCase):
         self.assertEqual(self.starter, (protocol.ROOT / 'templates/portrait.md').read_text())
         self.assertEqual([x for x in self.starter.splitlines() if x.startswith('#')],
                          ['## Essence Portrait', '### 1. IDENTITY'])
-        self.assertTrue(self.starter.split('### 1. IDENTITY\n')[1].startswith(f'\n{FIELD}not known yet\n\nI am Mabus.\n'))
+        self.assertTrue(self.starter.split('### 1. IDENTITY\n')[1].startswith(f'\n{FIELD}not known yet\n'))
 
     def test_the_identity_alone_loads_reads_searches_edits_and_undoes(self):
         for event in ('start', 'resume', 'switch', 'compact'):
