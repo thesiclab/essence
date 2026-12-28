@@ -18,6 +18,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 - `/essence undo <id>` in Hermes takes back a change that Essence learned (#156).
 - In Hermes, matching cards come with a message, and `essence_read` opens and lists cards and history (#156).
 
+### Removed
+
+- The website (`site/`) and its deploy workflow. The page is now https://thesiclab.ai/essence/ and is kept in another repository.
+
 ## [6.0.0] - 2026-12-27
 
 ### Changed

@@ -365,8 +365,7 @@ class ImpersonalTest(unittest.TestCase):
         from test_studio_public import PATTERN
         files = [os.path.join(ROOT, *p) for p in (
             ("docs", "sketchbook.md"), ("templates", "sketchbook-month.md"), ("examples", "sketchbook-example.md"),
-            ("scripts", "note"), ("scripts", "sketchbook-rotate"), ("tests", "test_sketchbook.py"),
-            ("site", "src", "components", "Sketchbook.astro"))]
+            ("scripts", "note"), ("scripts", "sketchbook-rotate"), ("tests", "test_sketchbook.py"))]
         hits = []
         for path in files:
             self.assertTrue(os.path.isfile(path), path)

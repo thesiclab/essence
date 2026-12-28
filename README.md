@@ -7,7 +7,7 @@ Essence gives an AI coding agent a memory of who it is and how to work with its 
 _Real output of `hooks/session-start-verify.sh` on the invented example portrait. Lines are wrapped to fit, and one emoji and one standing-rule line are left out._
 
 - Repository: https://github.com/thesiclab/essence
-- Website: https://essence.mabus.ai
+- Website: https://thesiclab.ai/essence/
 - Author: Essence is built by Dan Pittman (https://github.com/dpdanpittman)
 
 **Start here:** [docs/setup.md](docs/setup.md) takes you from nothing to a working install in one evening: requirements, install (by hand or with `./install.sh`), the first session, the first synthesis, troubleshooting and uninstall.
@@ -540,48 +540,6 @@ The author built Essence with a Claude Code agent of their own. That agent took 
 - **Landscapes (2026-11-15).** One file per area of work, read at the start of work in that area.
 
 `docs/history/` keeps the design notes of the retired version. `CHANGELOG.md` has the details.
-
-## The website
-
-`site/` holds the website. Run `npm install` and `npm run build` in `site/`. The build is static files in `site/dist/`, built for the root of a domain. Serve them from any web server.
-
-The site is Astro with plain CSS. Each section is one component in `site/src/components/`. All styles are in `site/src/styles/site.css`. The four pigment colours are set once there, as custom properties: ultramarine is the portrait, yellow ochre the landscapes, vermilion the strokes, lamp black the brushes. Diagrams use only those properties. The painted edges come from `site/src/lib/rough.ts` at build time, so the drawings ship as plain SVG.
-
-The page reads its facts from this repository when it is built (`site/src/lib/project.ts`): the website, repository and author lines at the top of this README, the newest version and its date from `CHANGELOG.md`, and the last update from the newest git commit. The first screen shows them with the install line.
-
-What the build writes besides the page:
-
-- `robots.txt`. Search crawlers and fetchers that act for a person are allowed under `*`. They get no group of their own, because a crawler obeys only the most specific group that names it (RFC 9309). By default, crawlers that collect pages to train AI models are asked to stay out: a group for the `__usage_ai-training` token of an IETF draft, a group naming the training crawlers and training tokens, and a `Content-Usage: train-ai=n` line from the IETF AIPREF draft. `Google-Extended` is not in that group: Google uses that one token for Gemini training and for grounding Gemini answers, so blocking it would also stop the site being cited in Gemini. Google Search is unaffected either way. The names were checked against each operator's own page on 2026-11-26: OpenAI, Anthropic, Google, Apple, Microsoft Bing, Perplexity, Meta, Amazon, Mistral, Common Crawl, DuckDuckGo and Ai2. ByteDance publishes no page for `Bytespider`; it is listed on a best-effort basis.
-- `feed.xml`, an RSS feed with one item per released version, read from `CHANGELOG.md`. The page head and the footer link to it.
-- `sitemap.xml`, with the real date each page last changed.
-- `llms.txt` in the llmstxt.org format, and a Markdown copy of every page (`/index.md`), made from the built HTML by `site/scripts/markdown.mjs`, so it cannot drift from the page.
-- `og.png`, the social card (1200 by 630). It is committed. `npm run og-image` draws it again from the built page. It needs Chromium.
-
-The fonts, Alegreya and Alegreya Sans, are served from the site itself (`site/public/fonts/`, SIL Open Font License, with the licence files and a note on the source). The page loads nothing from another host. `site/scripts/check-hosts.mjs` runs at the end of every build and fails it if a page would load anything from another host, or a local file it names is missing. Paths served by the web server and not by the build, such as the analytics script `/u/m.js`, are listed in that script.
-
-### Site build settings
-
-Nothing here is needed for a working copy. Every setting is read when the site is built.
-
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `ESSENCE_SITE_URL` | the "Website" line at the top of this README | the site's address, used for the canonical link, the social card, the sitemap and robots.txt |
-| `ESSENCE_UPDATED` | the date of the newest git commit, else the newest release date | the "updated" date on the first screen and in the sitemap |
-| `ESSENCE_UMAMI_ID` | unset (no analytics) | loads a self-hosted Umami tracker from the same origin (`/u/m.js`, no cookies, Do Not Track respected), and adds click events: `install-copy`, `github`, `rss`, `xsite` |
-| `ESSENCE_UMAMI_DOMAINS` | unset | limits the tracker to the named hosts |
-| `ESSENCE_UMAMI_SALT` | `month` | what the privacy page says about how often the Umami server changes its salt: `month` (Umami's default) or `day` (only if the server runs with `SALT_ROTATION=day`) |
-| `ESSENCE_UMAMI_RETENTION` | unset | how long the Umami server keeps its data, in words ("25 months"). Unset, the privacy page says the data stays until the operator deletes it |
-| `ESSENCE_FOOTER_LINKS` | unset | related footer links in `Label=https://url;Label=https://url` form. The footer also links to The SiC Lab, Item 17, Trailcam and Essence unless that host is already listed. |
-| `ESSENCE_REL_ME` | unset | profile URLs of the same person, as `<link rel="me">`, separated by spaces |
-| `ESSENCE_AI_TRAINING` | `disallow` | `disallow` asks AI training crawlers to stay out in robots.txt and says so on the privacy page; `allow` writes the `*` group alone |
-| `ESSENCE_PRIVACY` | `off` | the privacy page at `/privacy/`: `off`, `draft` (built, marked Draft, noindex, not linked, not in the sitemap) or `live` (linked from the footer and in the sitemap) |
-| `ESSENCE_PRIVACY_OPERATOR` | unset | who runs this copy of the site, required for `live` |
-| `ESSENCE_PRIVACY_CONTACT` | unset | an email address or URL for privacy questions, required for `live` |
-| `ESSENCE_PRIVACY_DATE` | unset | the date the page took effect, `YYYY-MM-DD`, required for `live` |
-| `ESSENCE_PRIVACY_LOGS` | unset | one or two true sentences about what the web server records and for how long, required for `live` |
-| `ESSENCE_PRIVACY_ANALYTICS` | unset | the operator's own sentences on the analytics server: how often the visitor ID changes and how long data is kept. Set, they replace the page's built-in sentences on the salt and retention |
-
-The privacy page says only what the build knows to be true: no cookies, no request to another host, and, when analytics is on, what Umami stores. Everything about the server around the site comes from these settings. The build refuses `live` until all four are set.
 
 ## License
 
