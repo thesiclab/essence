@@ -4,6 +4,8 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-28
+
 ### Changed
 
 - **Breaking:** Essence for Hermes learns into landscapes and their cards, never into the portrait, and "remember this" no longer goes to Hermes's `MEMORY.md`. It carries the companion files of Essence 6.0.0 (#156).
