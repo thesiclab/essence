@@ -494,8 +494,19 @@ def set_name(a):
         if not field or content.count(NAME_LABEL.strip()) != 1:
             raise store.StoreError('refused', f'The Identity needs one line "{NAME_LABEL}..." right under its heading. '
                                    'Nothing was changed.')
+        old = field[1].rstrip(' \t')
+        try:
+            if old:
+                plain_name(old)
+        except store.StoreError:
+            raise store.StoreError('refused', 'The name line holds more than a plain name. Edit the portrait yourself. '
+                                   'Nothing was changed.') from None
         start = content.index(identity)
-        return (content[:start + field.start(1)] + name + content[start + field.end(1):]).encode()
+        named = identity[:field.start(1)] + name + identity[field.start(1) + len(old):]
+        after = content[:start] + named + content[start + len(identity):]
+        if portrait_section(after, 0) != named or len(after.encode()) > LIMIT['portrait']:
+            raise store.StoreError('refused', 'The portrait would not be valid with this name. Nothing was changed.')
+        return after.encode()
     return save_portrait(a, change)
 
 

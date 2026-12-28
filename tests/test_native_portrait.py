@@ -133,6 +133,17 @@ class Portrait(unittest.TestCase):
                 self.assertIn('Nothing was changed.', error['message'])
                 self.assertEqual(self.doc.read_text(), text)
 
+    def test_a_name_line_that_holds_more_than_a_name_is_refused(self):
+        for value in ('Alex <!-- a note', 'Alex <!-- a note -->', '<!-- a note', 'Alex `x`', 'Alex: more'):
+            end = '-->\n' if value.count('<!--') > value.count('-->') else ''
+            text = IDENTITY.replace('not known yet\n', value + '\n' + end)
+            with self.subTest(value=value):
+                self.doc.write_text(text)
+                error = self.call('portrait.setName', name='Robin')['error']
+                self.assertEqual(error['code'], 'refused')
+                self.assertIn('Nothing was changed.', error['message'])
+                self.assertEqual(self.doc.read_text(), text)
+
     def test_stories_opens_is_listed_and_searched_and_is_optional(self):
         self.assertEqual(protocol.call('describe', {})['result']['capabilities']['stories'], 1)
         self.assertEqual([i['id'] for i in self.ok('browse.list')['items']], ['portrait'])
