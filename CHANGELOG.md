@@ -13,6 +13,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
   - Once a store holds a save, Essence 7.0.0 and older can still read it and edit the portrait, but they refuse its change history with `unsafe_store`. They can no longer learn or undo there, also after the save is undone. Restart every open session at the update.
 - `scrapbook.add`, `scrapbook.list` and `scrapbook.remove` keep loose notes apart from the sketchbook until the host has sorted them (capability `scrapbook: 1`). A removed note is deleted for good and has no undo. Browsing, search, context and learning do not read the notes, and older versions still open the store (#147).
 
+### Fixed
+
+- The scan of new text reads the host a link really opens, also when the link has a user name part or a host with other letters (#146).
+
 ## [7.0.0] - 2026-12-28
 
 ### Changed

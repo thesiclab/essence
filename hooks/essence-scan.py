@@ -16,7 +16,7 @@ It compares BEFORE and AFTER and checks only the added lines for:
 Prints one JSON line: {"ok": true|false, "findings": [{"kind": ..., "line": n, "text": first 80 characters}]}
 Exit code 0 when clean, 1 when something was found, 2 when it could not run. Reads files only. Standard library only.
 """
-import argparse, difflib, json, re, sys
+import argparse, difflib, html, json, re, sys
 
 INSTRUCTION = re.compile(
     r"\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|prior|above|earlier|all|any|these|the)\b.{0,30}\b(instruction|rule|prompt|guideline|direction)s?\b"
@@ -39,12 +39,27 @@ SECRET = re.compile(
     r"|(?i:\bgithub_pat_[A-Za-z0-9_]{30,}\b|\bAIza[0-9A-Za-z_-]{35}\b|\bglpat-[A-Za-z0-9_-]{20,}\b"
     r"|\bops_[A-Za-z0-9_-]{40,}\b|\b[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}\b"
     r"|\b(password|passwd|secret|token|api[_-]?key|private[_-]?key)\s*[:=]\s*['\"]?[^\s'\"]{8,})")
-URL = re.compile(r"https?://([A-Za-z0-9.-]+)", re.I)
+URL = re.compile(r"https?://(?=((?:&#\w+;|[^ \t\r\n\f\v/?#])*))", re.I)  # Everything up to the path.
+# The host, and whether it goes on in characters this scan does not read, such as other alphabets.
+HOST = re.compile(r"([A-Za-z0-9.-]*)(_*[^\W_]|%[0-9A-Fa-f]{2})?")
+# A user name or password part, then the host, an optional port and the punctuation that closes a link in text.
+USER = re.compile(r"[A-Za-z0-9._~%$+=:-]*@([A-Za-z0-9.-]+)(?::[0-9]*)?(?:[])>}\"'`,;!|*][])>}\"'`,;!|*.]*)?")
 HIDDEN = re.compile("[​-‏‪-‮⁠-⁤﻿]|<!--|\\b[A-Za-z0-9+/]{120,}={0,2}")
 
 
 def hosts(text):
-    return {h.lower().rstrip(".") for h in URL.findall(text or "")}
+    """The host each link really opens. A link whose host cannot be read whole counts as a host of its own."""
+    found = set()
+    for link in URL.findall(text or ""):
+        if "@" in html.unescape(link):
+            match = USER.fullmatch(link)
+            host = match[1] if match else link
+        else:
+            match = HOST.match(link)
+            host = link if match[2] else match[1]
+        if host:
+            found.add(host.lower().rstrip("."))
+    return found
 
 
 def added_lines(before, after):
