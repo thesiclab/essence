@@ -18,10 +18,11 @@ import essence_receipts as receipts
 import essence_sketch as sketch
 import essence_content as content
 import essence_landscapes as landscapes
+import essence_scrapbook as scrapbook
 
 LIMIT = 1024 * 1024
 CAPABILITIES = {'store': 1, 'sketch': 1, 'check': 1, 'hooks': 1, **proposal.CAPABILITIES, **changes.CAPABILITIES, **content.CAPABILITIES,
-                **landscapes.CAPABILITIES}
+                **landscapes.CAPABILITIES, **scrapbook.CAPABILITIES}
 
 
 def describe(args):
@@ -53,6 +54,7 @@ OPERATIONS = {
     **receipts.OPERATIONS,
     **content.OPERATIONS,
     **landscapes.OPERATIONS,
+    **scrapbook.OPERATIONS,
     'sketch.append': sketch.append,
     'check.list': checks.list_rules,
     'check.set': checks.set_rule,
@@ -65,7 +67,8 @@ FIELDS = {'describe': set(), 'store.inspect': {'path'}, 'store.create': {'path',
           'check.set': {'path', 'id', 'enabled', 'baseHash'},
           'check.evaluate': {'path', 'enabledIds', 'reply', 'userText'}, 'hook.evaluate': {'path', 'id', 'facts'}}
 FIELDS.update(content.REQUIRED)
-OPTIONAL = {**content.OPTIONAL, 'check.evaluate': {'facts'}}
+FIELDS.update(scrapbook.REQUIRED)
+OPTIONAL = {**content.OPTIONAL, **scrapbook.OPTIONAL, 'check.evaluate': {'facts'}}
 
 
 def invalid():

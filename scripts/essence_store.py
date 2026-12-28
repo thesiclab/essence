@@ -129,7 +129,7 @@ def private_path(path):
     if folder == STATE:
         # Displaced originals retain their identity for rollback.
         return not name.startswith(('held-', 'previous-landscape-'))
-    return folder == JOURNAL or path in (META, 'synthesis-inbox.md', '.essence-check-switches.json')
+    return folder == JOURNAL or path in (META, 'synthesis-inbox.md', '.essence-check-switches.json', 'scrapbook.jsonl')
 
 
 @contextmanager
