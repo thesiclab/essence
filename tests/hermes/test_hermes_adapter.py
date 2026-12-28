@@ -87,10 +87,7 @@ class NativeEssence(unittest.TestCase):
         self.assertLessEqual(len(text.encode()), essence.SYNC_BUDGET)
 
     def test_the_landscape_list_does_not_cut_the_identity(self):
-        home = self.root / "atlas"
-        home.mkdir()
-        plugin = essence.Essence({"companion_path": str(PLUGIN.parents[1])}, hosted=False)
-        plugin.initialize("same-session", hermes_home=home)
+        plugin = self.agent("atlas")
         identity = "I am Atlas. " + "I keep the orchard books. " * 140 + "I end here."
         self.set_identity(plugin, identity)
         for _ in range(2):
