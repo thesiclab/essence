@@ -19,6 +19,7 @@ from typing import Callable, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from . import folder, journal, limits, pulse, schedule, wire
+from .config import IDENTITY_END
 from .folder import Paths
 from .model import FakeSession, ModelStartError, TokenError, open_session
 from .types import Context, ModelReply, Usage, VerbResult
@@ -93,8 +94,10 @@ def load_identity(cfg) -> tuple:
             ended = True
             break
         out.append(line)
-    # Without the end line, only a file with no other numbered section ends the identity: never read past it.
-    if not inside or not ended and any(re.match(r"### \d+\.", line) for line in out[1:]):
+    # Only a portrait that holds section 1 alone, read with the default end line, may lack that line.
+    alone = (ident.end == IDENTITY_END and inside and out[0].startswith("### 1.")
+             and not any(re.match(r"### \d+\.", line) for line in out[1:]))
+    if not ended and not alone:
         return None, "identity markers missing"
     text = "\n".join(out).strip()
     if not text:

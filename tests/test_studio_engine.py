@@ -581,6 +581,8 @@ class TestWake(Base):
             f.write("## Essence Portrait\n\n### 1. IDENTITY\n\nThe agent is patient.\n")
         self.assertEqual(wake.load_identity(self.cfg({"identity": {"path": alone}})),
                          ("### 1. IDENTITY\n\nThe agent is patient.", ""))
+        cfg = self.cfg({"identity": {"path": alone, "end": "<!-- end -->"}})   # a chosen end line must be there
+        self.assertEqual(wake.load_identity(cfg), (None, "identity markers missing"))
         cfg = self.cfg({"identity": {"max_chars": 10}})
         self.assertEqual(wake.load_identity(cfg)[0], None)
 

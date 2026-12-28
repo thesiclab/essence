@@ -19,6 +19,8 @@ DEFAULT_PATH = "~/.config/studio/config.json"
 VERB_NAMES = ("window", "sun", "temperature", "journal", "write", "song", "read", "paper", "nothing", "sleep")
 TOKEN_ENVS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 
+IDENTITY_END = "### 2. "   # default of identity.end
+
 
 class ConfigError(Exception):
     """The config file is missing, broken or holds a bad key. The message names the key only."""
@@ -468,7 +470,7 @@ def load(path: Optional[str] = None, env: Mapping[str, str] = os.environ) -> Con
 
     s = top.sub("identity")
     identity = Identity(s.path("path", None, nullable=True), s.str_("start", "### 1. "),
-                        s.str_("end", "### 2. "), s.int_("max_chars", 12000, 1))
+                        s.str_("end", IDENTITY_END), s.int_("max_chars", 12000, 1))
     s.done()
 
     s = top.sub("model")
