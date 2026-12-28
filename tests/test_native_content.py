@@ -18,6 +18,8 @@ class NativeContent(unittest.TestCase):
         self.home = Path(tmp.name).resolve()
         self.store = self.home / 'store'
         self.ok('store.create', scope='work')
+        # An older portrait with all eleven sections. tests/test_native_portrait.py covers the Identity alone.
+        (self.store / 'portrait.md').write_bytes((ROOT / 'tests/fixtures/portrait-eleven.md').read_bytes())
 
     def request(self, op, **args):
         args['path'] = str(self.store)

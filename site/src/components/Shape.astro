@@ -3,19 +3,7 @@ import Entry from './Entry.astro';
 import FileKind from './FileKind.astro';
 import Cabinet from './Cabinet.astro';
 
-const portraitSections = [
-  'identity',
-  'communication',
-  'trust and autonomy',
-  'active context',
-  'lessons',
-  'edges',
-  'episodes',
-  'voice',
-  'decisions',
-  'context history',
-  'landscapes',
-];
+const portraitSections = ['identity'];
 
 const strokeParts = ['when', 'shortcut', 'steps', 'undo', 'traps'];
 
@@ -67,13 +55,13 @@ const pigmentRules = [
       lead={0}
     >
       <p>
-        One markdown file. It tells each new session who it is and how to
-        work with its person. It has eleven sections.
+        One markdown file. It tells each new session who it is. It holds one
+        section, the identity.
       </p>
       <Fragment slot="more">
         <p>
-          The identity section is written in the first person. The person
-          and the agent write it together.
+          The identity is written in the first person. The person and the
+          agent write it together. Learning never changes it.
         </p>
       </Fragment>
     </FileKind>

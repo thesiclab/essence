@@ -244,7 +244,7 @@ elif [ "$REREAD_CHOSEN" = 1 ]; then
 fi
 
 echo
-echo "Next: write section 1 of $(t "$ESSENCE/portrait.md") with your agent, then start a new Claude Code session."
+echo "Next: read the Identity in $(t "$ESSENCE/portrait.md"), change it if you like, then start a new Claude Code session."
 echo "See docs/setup.md, Your first session."
 if [ -z "$SCOPE" ] && ! jq -e '.env.ESSENCE_SKETCHBOOK_SCOPE' "$SETTINGS" >/dev/null 2>&1; then
   echo "Sketchbook scope: work only (the default). To let it hold personal notes too, run again with --sketchbook-scope all."

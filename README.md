@@ -26,17 +26,21 @@ A host can inspect or create an Essence store without installing hooks or runnin
 
 `describe` reports the package version, protocol version, readable and writable formats, and implemented capabilities. A source checkout without a manifest reports a development version. Version 3.7.0 is the legacy installer, not a native engine.
 
-`store.inspect` inventories a selected canonical absolute path without changing it. Legacy format 0 is read-only. Future formats and unsafe stores are refused. `store.create` takes a new path in an existing owner-controlled profile directory and a `work` or `personal` scope. It uses the neutral portrait template. It never replaces an existing directory, installs hooks, executes store contents or scans for stores.
+`store.inspect` inventories a selected canonical absolute path without changing it. Legacy format 0 is read-only. Future formats and unsafe stores are refused. `store.create` takes a new path in an existing owner-controlled profile directory and a `work` or `personal` scope. It starts the portrait with the Identity in `templates/portrait.md`. It never replaces an existing directory, installs hooks, executes store contents or scans for stores.
 
 `store.migrate` takes `fromFormat: 0`. Pause any external writer first, or migrate a separate copy. Native operations lock the store directory. Unrelated tools do not share that lock. Migration leaves every document in place. Its snapshot records the absent format marker and a digest of the original tree. It stages that record inside the owner-only `.essence-migration` directory and publishes `.essence-store.json` without replacing an existing marker. If an interrupted migration left a journal, inspect reports a conflict. Run migration again to finish. It refuses if the tree changed. After publication, inspect returns the migration ID even if the caller lost its reply. `store.undoMigration` checks that ID and the original tree digest. It claims the marker in the private journal and verifies the claimed bytes before removal. Repeat an interrupted undo with the same ID.
 
-A store made by the hooks reads natively as it is. Inline code in the portrait (for example `` `gh pr checks <PR#>` ``) is text, not HTML. A landscape's `Triggers:` line may follow up to eight plain header lines such as `Last updated:` or a one-line intro. Without one, triggers come from the portrait's section 11 line, in either the `- **Title** (landscapes/x.md). Triggers: ...` or the ``- Title: `landscapes/x.md`. Triggers: ...`` shape. A landscape has up to 64 triggers. The portrait and each landscape can be up to 256,000 bytes.
+A store made by the hooks reads natively as it is. Inline code in the portrait (for example `` `gh pr checks <PR#>` ``) is text, not HTML. A landscape's `Triggers:` line may follow up to eight plain header lines such as `Last updated:` or a one-line intro. Without one, triggers come from section 11 of an older portrait, in either the `- **Title** (landscapes/x.md). Triggers: ...` or the ``- Title: `landscapes/x.md`. Triggers: ...`` shape. A landscape has up to 64 triggers. The portrait and each landscape can be up to 256,000 bytes.
 
 The native runtime requires Python 3, descriptor-relative file operations, directory locks, directory `fsync`, and a no-replace rename on Linux or macOS. Fresh stores are owner-only. The path cannot pass through directories that other users can redirect. Extended access grants on macOS store files or private profile directories are not supported. In an imported store, only a `sketchbook/current.md` link to a local month file is accepted. Inspection returns counts, not document text.
 
-With `synthesis: 1`, the companion can [prepare and validate proposals](contracts/v1/synthesis.json) without a provider, network access or tools. Preparation quotes the selected conversation and portrait excerpts. The caller can preview those exact strings before sending them to its chosen provider. A proposal can append plain observations to eligible portrait sections only. It cannot change identity, permissions, check rules or destinations. Validation is read-only and refuses a stale snapshot.
+With `synthesis: 3`, the companion can [prepare and validate proposals](contracts/v1/synthesis.json) without a provider, network access or tools. The caller can preview the exact strings before sending them to its chosen provider. Validation is read-only and refuses a stale snapshot. Learning changes landscapes, their cards and their history. It never reads the portrait as a target and never writes to it. A request that names a portrait section, or that leaves out `schemaVersion: 2`, is refused with `learning no longer changes the portrait`. Older records that changed the portrait can still be read, rejected and undone. One that still waits cannot be approved.
 
-With `synthesis: 2`, a request that sends `schemaVersion: 2` keeps landscapes current too, the way the hooks synthesis does ([grammar 2](contracts/v1/synthesis.json)). The host picks the targets: portrait sections 2 to 11, up to six landscapes, and permission for one new landscape. The model sees each target's whole text and answers with edits: append a line, replace an exact text that occurs once, or create a landscape. A new landscape needs the house shape (title, `Last updated:`, `Triggers:`, first heading `## Now`) and one new line in section 11 that names it. Section 1, the headings, strokes and brushes never change. Added lines are scanned for secrets, planted instructions, hidden text and web addresses whose host appears in no store document. A failed guard refuses the whole run with a fixed reason. A replace whose old text is missing or repeated is skipped alone. The model's notes for other places go to `synthesis-inbox.md` in the store, never anywhere else. Requests without `schemaVersion` keep grammar 1 unchanged.
+The host picks the targets ([grammar 2](contracts/v1/synthesis.json)): up to six landscapes, and permission for one new landscape. The model sees each target's whole text and answers with edits: append a line, replace an exact text that occurs once, or create a landscape. A new landscape needs the house shape (title, `Last updated:`, `Triggers:`, first heading `## Now`). Strokes and brushes never change. Added lines are scanned for secrets, planted instructions, hidden text and web addresses whose host appears in no store document. A failed guard refuses the whole run with a fixed reason. A replace whose old text is missing or repeated is skipped alone. The model's notes for other places go to `synthesis-inbox.md` in the store, never anywhere else.
+
+With `stories: 1`, `browse.read` opens the optional file `stories.md` under the ID `stories`, `browse.list` lists it and `browse.search` finds its lines. There is no operation that writes to it.
+
+With `userName: 1`, `portrait.setName` puts the user's name in its one line of the Identity and changes nothing else. It takes a plain name only, and `history.undo` takes it back. A portrait without that line is refused and stays as it is.
 
 With `landscapeList: 1`, `context.select` with any event but `input` takes `listBytes` (256 or more, a part of `budgetBytes`) and returns `landscapeList`: the text of the [landscape list](#the-landscapes), ready to show. The host shows it as it is. It is empty when the store has no landscapes.
 
@@ -44,7 +48,7 @@ With `cards: 1`, cards and history are part of the store. `browse.read` opens `c
 
 With `landscapeShortlist: 1`, that call also takes `shortlist: true` and the `conversation` before the message. It then returns up to six pages worth asking a model about, each with its one-line description. A host can let a model choose and pass its choice as `landscape`. Essence itself never calls a model. The `counts` it returns let the host skip counting the pages again for the next message.
 
-A proposal request with `cards: true` files each lesson as a card. The model compares it with the existing cards of the landscape. The same lesson raises `Count:`. A contradiction replaces the card and moves the old one to history. If it is unclear whether the person meant a standing rule, nothing changes and the reply lists it under `ask`, so the agent can ask the person. Essence writes the dates. `actionLandscape` names the landscape for lessons about how the agent acts. "Remember this" becomes a card too; what matches no landscape comes back under `unsaved`.
+A proposal request with `cards: true` files each lesson as a card. The model compares it with the existing cards of the landscape. The same lesson raises `Count:`. A contradiction replaces the card and moves the old one to history. If it is unclear whether the person meant a standing rule, nothing changes and the reply lists it under `ask`, so the agent can ask the person. Essence writes the dates. `actionLandscape` names the landscape for lessons about how the agent acts. "Remember this" becomes a card too, so `learning.remember` needs `cards: true`; what matches no landscape comes back under `unsaved`.
 
 The host decides with `cards: true`, not the store. On a store without cards, such a request also picks one landscape, and the first lesson creates `cards/<name>.md` and a `## Cards` part on the page. A request without `cards: true` keeps the earlier picking and learning. Once a card is learned, Essence 3.12.0 and older refuse the store's change history, so they can no longer learn or undo there. Restart every open session at the update.
 
@@ -54,7 +58,7 @@ Essence no longer ships `spawn-guard` and `repo-delete`. If you use Essence with
 
 With `landscapeCheck: 1`, `landscape.check` lists problems in one landscape or all of them: no `Triggers:` line, a `Last updated:` date older than the newest past date in the file, two lines for one thread label (`STATE`, `STATUS`, `BLOCKED`), a line over 600 characters, and with `brush-rules.json` in the store, a landscape that mentions a platform without naming its brush. It never writes. Recording a grammar 2 proposal reports the same problems for the landscapes it changed as warnings.
 
-With `proposal: 1` and `history: 1`, record a validated result before asking for approval. Review shows each proposed change (the bullet, or the exact text before and after) and its reason. Approval checks the original snapshot again. Rejection records the range separately; only an explicit retry can revisit it. Approving an empty result processes its range without changing a document. `history.previewUndo` shows the reverse changes. Undo restores every file the change touched and removes a landscape it created. Undo refuses to overwrite a later edit and does not make the source eligible again.
+With `proposal: 1` and `history: 1`, record a validated result before asking for approval. Review shows each proposed change (the bullet, or the exact text before and after) and its reason. Approval checks the original snapshot again. Rejection records the range separately; only an explicit retry can revisit it. Approving an empty result processes its range without changing a document. `history.previewUndo` shows the reverse changes. Undo restores every file the change touched and removes a landscape it created. Undo refuses to overwrite a later edit and does not make the source eligible again. `browse.edit` on the portrait returns a `transactionId`, and `history.undo` takes it too.
 
 Back up `.essence-state` with the portrait: it contains private preimages, decisions and recovery data. Native writers sharing the store lock get an all-or-nothing view of a change. Other readers can see the files of one change appear at different times. When an outside editor races a write, the companion keeps displaced files rather than discarding them and reports a conflict. It refuses writes on filesystems without atomic exchange. After an interruption, `proposal.recover` or the next review restores the original files; if it cannot do that without displacing newer work, it leaves both versions for the owner. Read-only inspection never performs recovery.
 
@@ -64,7 +68,7 @@ An editor can also save through a descriptor it opened before an exchange. If th
 
 Each new session of a coding agent starts as a stranger. Essence closes that gap with four kinds of files that live on the owner's machine, in `~/.claude/essence/`:
 
-- **The portrait.** One markdown file with eleven sections. It tells each new session who the agent is and how to work with its person.
+- **The portrait.** One markdown file that holds the Identity. It tells each new session who the agent is.
 - **The landscapes.** One markdown file per area of work. A landscape says what is true now in that area. The sketchbook keeps the history.
 - **The strokes.** One markdown file per procedure: how the agent does one thing on the ground a landscape describes. A stroke holds the judgment and calls a tested script, its shortcut, for the steps.
 - **The brushes.** One markdown file per ability: a login, a role, a token or a tool. A brush is what lets the agent make a mark on the world. It says what the ability can reach, what it cannot, where its key lives and how to check it.
@@ -90,7 +94,7 @@ A few hooks keep the files loaded and current. Each hook is a script that Claude
 | Script | Event | What it does |
 | --- | --- | --- |
 | `hooks/session-start-verify.sh` | SessionStart | Prints section 1, tells the agent to read the whole portrait, lists the landscapes. |
-| `hooks/essence-synthesize.sh` | PreCompact, SessionEnd | Updates the portrait and the landscapes from the transcript. |
+| `hooks/essence-synthesize.sh` | PreCompact, SessionEnd | Updates the landscapes from the transcript. |
 | `hooks/essence-nudge.py` | UserPromptSubmit | Reminds the agent to update landscapes and the sketchbook when the transcript has grown long. |
 | `hooks/essence-now.sh` | UserPromptSubmit | Prints the current time, and how long since the last message and since the session began. |
 | `hooks/essence-check.py` | Stop | Blocks a reply that breaks a rule in `checks.json`. |
@@ -104,19 +108,21 @@ Two helpers are not hooks. `essence-synthesize.sh` calls them: `hooks/essence-re
 
 ### The portrait
 
-The portrait has eleven sections, in this order:
+The portrait holds one section, `### 1. IDENTITY`: who the agent is, in the first person. A new store starts with the Identity in `templates/portrait.md`. The person and the agent change it together. Learning never touches it.
 
-1. **Identity.** Who the agent is, in the first person. The person and the agent write it together. Synthesis never edits it.
-2. **Communication.** How the person wants to be spoken to.
-3. **Trust and autonomy.** What the agent may do alone and what needs a check first.
-4. **Active context.** Facts that stay true for weeks, each with a date.
-5. **Lessons.** A mistake or a success, its date, and the rule it taught.
-6. **Edges.** Hard limits and the places where the agent tends to go wrong.
-7. **Episodes.** Moments that mattered, each with a short quote.
-8. **Voice.** Writing rules and a few example exchanges.
-9. **Decisions.** Standing decisions with the reason, and a group for superseded ones.
-10. **Context history.** A dated timeline of facts that left section 4.
-11. **Landscapes.** How to use the landscapes, and the list of them with their trigger words.
+Near the top is one line for the user's name:
+
+```
+**The user's name:** not known yet
+```
+
+Once the user says their name, the agent may fill in that line. It is the only line of the portrait an agent changes by itself. Everywhere else the Identity says "the user".
+
+An older portrait can have ten more sections: communication, trust and autonomy, active context, lessons, edges, episodes, voice, decisions, context history and landscapes. It keeps working, and nothing in it is removed. A portrait has the Identity alone or all eleven sections in order.
+
+### Stories
+
+`stories.md` holds moments that mattered and example exchanges. It is optional. The agent opens it when it needs it, and search finds it. Learning never writes to it.
 
 ### The landscapes
 
@@ -164,7 +170,7 @@ A stroke has five parts:
 
 The shortcut is a script with its own tests. It does the steps the same way every time, refuses an ambiguous input instead of guessing, and has a dry-run flag. The stroke keeps what a script cannot hold: when to use it, where to stop and ask the person, and what has gone wrong before. Without a stroke, an agent rebuilds the steps from memory each time, and that is where the mistakes come from.
 
-Each stroke belongs to one landscape. The stroke names its landscape at the top, and the landscape lists the stroke in the part it acts on. The agent reaches a stroke through its landscape: it reads the landscape, then the stroke, then runs the shortcut. Section 11 of the portrait lists the strokes too.
+Each stroke belongs to one landscape. The stroke names its landscape at the top, and the landscape lists the stroke in the part it acts on. The agent reaches a stroke through its landscape: it reads the landscape, then the stroke, then runs the shortcut.
 
 A stroke is written when the person asks for the same procedure a second time. The synthesis never edits a stroke. `templates/stroke.md` is the skeleton, and `examples/stroke-example.md` shows one filled in.
 
@@ -189,7 +195,7 @@ The "Cannot" part matters most. Write down the limits a person would wrongly ass
 
 A brush file never holds a secret value, its pigment. It names the pigment's drawer (the item's name) and its cabinet (the vault). Its check is one read-only command that proves the brush works, shows its scope and prints no secret. Mark each fact as checked, with the date, or as from a named record.
 
-The brushes live in `~/.claude/essence/brushes/`, with one line each in `brushes/INDEX.md`. Each landscape lists the brushes its work uses in a short Brushes part. Section 11 of the portrait says how to use them: read the landscape, it names the brushes, and check a brush before you promise something that depends on it. The synthesis never edits a brush. `templates/brush.md` is the skeleton, and `examples/brush-example.md` shows one filled in.
+The brushes live in `~/.claude/essence/brushes/`, with one line each in `brushes/INDEX.md`. Each landscape lists the brushes its work uses in a short Brushes part. Read the landscape: it names the brushes. Check a brush before you promise something that depends on it. The synthesis never edits a brush. `templates/brush.md` is the skeleton, and `examples/brush-example.md` shows one filled in.
 
 ### Pigments and cabinets: the security part
 
@@ -242,7 +248,7 @@ The studio takes its settings from one JSON file, not from environment variables
 
 The sketchbook is the agent's running notes: what happened today, what is in flight, what waits on the person, what was just decided. The full explanation is in [docs/sketchbook.md](docs/sketchbook.md).
 
-The portrait gives the agent back its character after a compaction. The sketchbook lets it pick the thread back up. A pattern that keeps showing up in the sketches becomes a rule in the portrait, a fact in a landscape, or a stroke.
+The portrait gives the agent back its character after a compaction. The sketchbook lets it pick the thread back up. A pattern that keeps showing up in the sketches becomes a card or a fact in a landscape, or a stroke.
 
 - **One file per month.** `~/.claude/essence/sketchbook/2027-02.md`, with `current.md` a symlink to the current month. Every reader and writer uses `current.md`.
 - **Three kinds of entry, all appended.** A sketch: one line, stamped by the clock with `note "<text>"`. The In flight block: `W.` waits on the person, `R.` runs, `F.` just finished; the newest block wins, and one older than 18 hours counts as absent. The work list block: the person's ordered list. Nothing is edited in place.
@@ -264,7 +270,7 @@ Hook output is capped, so a plain `cat` of the portrait gets cut. The hook print
 
 ## How landscapes are read and written
 
-Section 11 of the portrait lists each landscape with its trigger words. When work starts in one of those areas, the agent reads that landscape whole before it acts.
+The session-start hook lists each landscape with one line about it. When work starts in one of those areas, the agent reads that landscape whole before it acts.
 
 A landscape can only be written well by the session that built the understanding. The UserPromptSubmit hook (`hooks/essence-nudge.py`) watches how much the session transcript has grown since the last compaction. Past a threshold (6 MB by default, then every 3 MB), it adds one short reminder to the next prompt: update the landscapes you worked in and the sketchbook, in this turn. The synthesis run also updates landscapes whose subject shows in the conversation.
 
@@ -275,16 +281,16 @@ The PreCompact and SessionEnd hooks run `hooks/essence-synthesize.sh`. The hook 
 1. It takes a lock, so only one synthesis runs at a time.
 2. `hooks/essence-reduce.py` cuts the unread part of the session transcript down to a plain-text slice: the person's messages and the agent's replies in full, each tool call on one line, each tool result trimmed. Thinking, system reminders and sub-agent messages are left out.
 3. If the slice holds fewer than three new messages from the person, the run stops.
-4. It saves a copy of the portrait and of every landscape.
+4. It saves a copy of the portrait and of every landscape. Without a landscape there is nothing to update, and the run stops.
 5. It starts one `claude -p` run with only the Read and Edit tools. The prompt tells the model to make small, surgical edits under the shape rules. The model has no shell and no network. The slice is marked as untrusted data.
 6. A supervisor checks the result. It puts the saved copies back if any of these is true:
-   - a `### N.` heading is missing, repeated or out of order,
-   - the portrait shrank by more than 20 percent,
-   - the portrait grew past its hard cap, `ESSENCE_PORTRAIT_MAX` (default 160000 bytes),
-   - section 1 changed.
-7. If the run passes, the supervisor saves a copy of the new portrait, records how far the transcript was read and deletes the slice.
+   - the portrait changed. The changed version is kept as `portraits/<time>-rejected.md`, in case the person edited it during the run,
+   - an added line looks planted (see [Guarding the memory itself](#guarding-the-memory-itself)).
+7. If the run passes, the supervisor records how far the transcript was read and deletes the slice.
 
-The agent run starts without the user's other hooks (`--setting-sources project,local`). A formatter hook once rewrote the portrait's quotes during a dry run.
+Synthesis never changes the portrait, whether it holds the Identity alone or all eleven sections.
+
+The agent run starts without the user's other hooks (`--setting-sources project,local`). A formatter hook once rewrote quotes in the edited files during a dry run.
 
 ## Making a rule hold: the superego
 
@@ -318,7 +324,7 @@ Words match whole, so "coworkers" does not count as "Workers". A landscape that 
 The synthesis reads a conversation that can include text from web pages and other machines. Three things guard what it writes.
 
 - **A scan of what was added** (`hooks/essence-scan.py`). After a run, every added line is checked for text that reads like a planted instruction, a way to send data out, a secret, an unknown web address or hidden characters. A hit rejects the run and restores the files.
-- **Hard size caps.** A run that grows the portrait past `ESSENCE_PORTRAIT_MAX` (default 160000 bytes) is rejected and rolled back. A landscape edit past `ESSENCE_LANDSCAPE_MAX` (default 60000 bytes) is undone for that file. The session-start hook warns earlier, when the portrait passes 90 percent of `ESSENCE_PORTRAIT_MAX` (144000 bytes by default), so there is room to trim before runs are refused.
+- **A hard size cap.** A landscape edit past `ESSENCE_LANDSCAPE_MAX` (default 60000 bytes) is undone for that file.
 - **A local history.** Run `git init` in `~/.claude/essence` and keep it local. Each run then makes two commits: what changed by hand before the run, and what the run changed. A real portrait holds private things, so do not push this history anywhere public.
 
 ## The writing rules
@@ -356,15 +362,15 @@ You need Linux, bash, Python 3, `jq`, GNU `stat`, and the `claude` command on yo
 
    `essence-synthesize.sh` finds `essence-reduce.py` in its own folder. Keep them together.
 
-2. Start the portrait from the template and write section 1 with your agent:
+2. Start the portrait from the template:
 
    ```bash
    cp templates/portrait.md ~/.claude/essence/portrait.md
    ```
 
-   Keep the eleven `### N.` headings. The synthesis rejects any run that breaks them.
+   It holds a starter Identity. Change it with your agent, and keep the heading `### 1. IDENTITY`.
 
-3. Add a landscape for each area of work, and list it in section 11 of the portrait:
+3. Add a landscape for each area of work. Its `Triggers:` line holds the words that should bring it up:
 
    ```bash
    cp templates/landscape.md ~/.claude/essence/landscapes/my-area.md
@@ -372,7 +378,7 @@ You need Linux, bash, Python 3, `jq`, GNU `stat`, and the `claude` command on yo
 
    `examples/portrait-example.md` and `examples/landscape-example.md` show both files filled in for an invented agent and an invented class.
 
-   When a procedure repeats, write a stroke and its shortcut, and list it in its landscape and in section 11:
+   When a procedure repeats, write a stroke and its shortcut, and list it in its landscape:
 
    ```bash
    cp templates/stroke.md ~/.claude/essence/strokes/my-procedure.md
@@ -477,7 +483,7 @@ This calls the real `claude` command on a temporary copy of the essence folder a
 | `ESSENCE_SKETCHBOOK_SCOPE` | `work` | session start, sketchbook-rotate (`work`: work only, PERSONAL lists are not carried; `all`: anything the person brings up; never a secret) |
 | `ESSENCE_SKETCHBOOK_WARN_KB` | `400` | sketchbook-rotate, nudge (the size mark for one month) |
 | `ESSENCE_BRUSH_RULES` | `$ESSENCE_DIR/brush-rules.json` | brush rules (the rules file) |
-| `ESSENCE_PORTRAIT_MAX` | `160000` | synthesis (hard cap in bytes: a run that grows the portrait past it is rolled back), session start (warns at 90 percent of it) |
+| `ESSENCE_PORTRAIT_MAX` | `160000` | session start (warns when the portrait passes 90 percent of it, in bytes) |
 | `ESSENCE_LANDSCAPE_MAX` | `60000` | synthesis (hard cap in bytes for one landscape: an edit past it is undone) |
 | `ESSENCE_REREAD_FILE` | `$ESSENCE_DIR/landscapes/action-rules.md` | re-read (the landscape it prints) |
 | `ESSENCE_REREAD_MARKS` | `33,66` | re-read (the marks, in percent of the context window) |
@@ -497,7 +503,7 @@ The tests run offline. A fake `claude` stands in for the model.
 python3 -m unittest discover -s tests -v
 ```
 
-They cover the reducer on a tiny transcript, the nudge decision, and the synthesis wrapper: a good edit is kept, a run that removes a heading is rolled back, a run that changes section 1 is rolled back, and a run with too little new conversation is skipped.
+They cover the reducer on a tiny transcript, the nudge decision, and the synthesis wrapper: a good landscape edit is kept, a run that changes the portrait is rolled back, and a run with too little new conversation is skipped.
 
 The studio tests use a fake `claude` that speaks the same stream format, fake senses and temporary folders. They cover the config, the answer parser, the limits, the kill switch, the journal rules, the schedule, the senses and the command line. `tests/test_studio_public.py` checks that the studio files hold nothing personal.
 

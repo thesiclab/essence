@@ -38,6 +38,7 @@ class History:
         self.proposals = {}
         self.latest = {}
         self.decisions = {}
+        self.edits = {}  # Portrait edits: browse.edit, portrait.setName and the undo of one.
         self.undone = set()
         self.last_writer = {}
         try:
@@ -47,6 +48,7 @@ class History:
                 if event['kind'] == 'edit':
                     for target in event['files']:
                         self.last_writer[target] = event['transactionId']
+                    self.edits[event['transactionId']] = event
                     continue  # manual portrait edits are not learned proposals
                 pid, kind = event['proposalId'], event['kind']
                 if kind == 'record':
@@ -145,6 +147,16 @@ def changes(r, reverse=False):
             for e in r['edits']]
 
 
+def edited(before, after):
+    """The lines a portrait edit changes, from the first to the last one that differs."""
+    a, b = (data.decode().splitlines(keepends=True) for data in (before, after))
+    while a and b and a[0] == b[0]:
+        del a[0], b[0]
+    while a and b and a[-1] == b[-1]:
+        del a[-1], b[-1]
+    return [{'documentId': 'portrait', 'reason': 'Edited directly.', 'before': ''.join(a), 'after': ''.join(b)}]
+
+
 def write_inbox(root, suggestions, known):
     """Append the model's suggestions that pass the scan to the store's inbox; never applied anywhere else."""
     lines, dropped = learning.inbox_lines(suggestions, datetime.date.today().isoformat(), known)
@@ -163,17 +175,10 @@ def write_inbox(root, suggestions, known):
 
 def proposal_args(r):
     """Arguments that validate a recorded proposal again against the live store."""
-    v2 = r.get('schemaVersion', 1) == learning.VERSION
-    output = {'schemaVersion': r.get('schemaVersion', 1), 'requestHash': r['requestHash'], 'edits': r['edits']}
-    args = dict(source=r['source'], model=r['model'], snapshotId=r['snapshotId'],
-                output=json.dumps(output, ensure_ascii=False),
-                targets=learning.wire_targets(r['targets']) if v2 else
-                [{'documentId': 'portrait', 'sectionId': t} for t in r['targets']])
-    if v2:
-        args['schemaVersion'] = learning.VERSION
-        if r.get('cards') is True:
-            args['cards'] = True
-    return args
+    output = {'schemaVersion': learning.VERSION, 'requestHash': r['requestHash'], 'edits': r['edits']}
+    return dict(source=r['source'], model=r['model'], snapshotId=r['snapshotId'], schemaVersion=learning.VERSION,
+                output=json.dumps(output, ensure_ascii=False), targets=learning.wire_targets(r['targets']),
+                **({'cards': True} if r.get('cards') is True else {}))
 
 
 def landing(root, snapshot, outcome):
@@ -181,10 +186,6 @@ def landing(root, snapshot, outcome):
     files, expected = {}, {}
     for document, (before, after) in outcome.changes.items():
         data = after.encode()
-        if document == 'portrait':
-            files['portrait'] = (snapshot.text.encode(), data)
-            expected['portrait'] = snapshot.identities['portrait']
-            continue
         files[document] = (None if before is None else before.encode(), data)
         expected[document] = snapshot.identities.get(document)
         if before is None:
@@ -196,15 +197,8 @@ def landing(root, snapshot, outcome):
     return files, expected
 
 
-def pending_facts(root, profile):
-    """Facts of this profile waiting for review, by portrait section, read under the caller's store lock."""
-    meta = require_native(root)
-    with journal.state(root, False) as db:
-        return facts.pending(History(db, meta['storeId']).proposals.values(), profile) if db is not None else {}
-
-
 def pending_list(args):
-    """The facts of a profile waiting for review, by portrait section: what a later fact may name in conflicts."""
+    """The portrait facts of Essence 5 and earlier that a profile left waiting for review, by section."""
     schema.ident(args['profileId'])
     with transaction(args) as (_, db, identity, _):
         return {'sections': facts.pending(History(db, identity).proposals.values(), args['profileId'])}
@@ -226,64 +220,21 @@ def commit_record(root, db, identity, history, event):
     history.latest[interval(event['source'])] = event
 
 
-def record_facts(args, targets, output_hash):
-    """A facts run. The range's record holds landscape edits and the facts that save by themselves; each fact
-    that waits for review gets a record of its own, so it can be approved or rejected alone. When nothing else
-    is learned, the first waiting fact's record is the range's record (held: true), never an empty one."""
-    with transaction(args, create=True) as (root, db, identity, _):
-        history = History(db, identity)
-        status, existing = history.match(args['source'])
-        if status == 'overlap':
-            conflict('The source overlaps a recorded range.')
-        if existing:
-            if (existing['snapshotId'] != args['snapshotId'] or existing['model'] != args['model']
-                    or existing['outputHash'] != output_hash):
-                conflict('A different submission already exists for this source range.')
-            return dict(result(existing), **held(existing))
-        checked = proposal.validated_facts(root, args, facts.pending(history.proposals.values(),
-                                                                     args['source']['profileId']))
-        snapshot, outcome = checked.snapshot, checked.outcome
-        base = dict(kind='record', model=args['model'], snapshotId=snapshot.id, requestHash=snapshot.request_hash,
-                    outputHash=output_hash, schemaVersion=learning.VERSION, suggestions=[], skipped=[], warnings=[],
-                    **({'cards': True} if snapshot.cards else {}))
-        waiting = checked.held
-        alone = waiting and not (outcome.applied or checked.suggestions)
-        for number, fact in enumerate(waiting):
-            source = args['source'] if alone and number == 0 else fact_source(args['source'], 'fact', fact['message'])
-            row = dict(base, proposalId=opaque(), source=source, edits=[fact['edit']],
-                       targets=[['portrait', fact['sectionId']]])
-            if source is not args['source'] and history.match(source)[1] is not None:
-                row = history.match(source)[1]  # Recorded before an interruption: never twice.
-            else:
-                commit_record(root, db, identity, history, row)
-            fact['proposalId'] = row['proposalId']
-        if alone:
-            event = history.latest[interval(args['source'])]
-        else:
-            event = dict(base, proposalId=opaque(), source=args['source'], targets=list(targets),
-                         edits=outcome.applied, suggestions=checked.suggestions, skipped=outcome.skipped,
-                         warnings=outcome.warnings)
-            commit_record(root, db, identity, history, event)
-        dropped = 0 if event['edits'] or alone else write_inbox(root, checked.suggestions, checked.known)
-        return {'proposalId': event['proposalId'], 'status': 'pending', 'skipped': outcome.skipped,
-                'warnings': outcome.warnings, 'suggestionsDropped': dropped, **held(event),
-                **proposal.facts_reply(checked, event['proposalId'])}
-
-
 def held(r):
-    """{"held": true} for a record whose facts all wait for review: a host never approves it by itself."""
+    """{"held": true} for a record of Essence 5 or earlier whose facts all wait for review."""
     return {'held': True} if facts.held_record(r) else {}
 
 
 def remember(args):
     """Save each user message that starts with "remember this" as the person's exact words, without a model.
     entries: [{"source", "text"}], one per user message, each with a source of its own (one journal entry).
-    A message saved before, even one undone since, is never saved again. With cards: true it becomes a card of
-    the landscape it matches best, else of actionLandscape. What could not be saved comes back in unsaved, so the
-    host can tell the agent; without cards it goes to the portrait."""
+    A message saved before, even one undone since, is never saved again. It becomes a card of the landscape it
+    matches best, else of actionLandscape. What could not be saved comes back in unsaved, so the host can tell the
+    agent. A host that does not send cards: true expects the portrait to hold the words, so it is refused."""
     import essence_content as content
-    with_cards = args.get('cards', False)
-    schema.require(type(with_cards) is bool)
+    schema.require(type(args.get('cards', False)) is bool)
+    if not args.get('cards'):
+        raise learning.Refused('remember this is saved as a card, send cards true')
     entries = args['entries']
     schema.require(isinstance(entries, list) and 1 <= len(entries) <= 128)
     for entry in entries:
@@ -301,33 +252,23 @@ def remember(args):
             if history.match(source)[1] is not None:
                 continue
             span = ' '.join(text.split())
-            place = None
-            if with_cards:
-                match = content.best_landscape(root, span)
-                action = args.get('actionLandscape')
-                place = match[0] if match else action if action in content.ids(root, 'landscape') else None
-                if place is None:
-                    unsaved.append({'text': span, 'reason': 'no-landscape'})
-                    continue
-            target = {'documentId': place} if place else {'documentId': 'portrait', 'sectionId': facts.REMEMBER_SECTION}
-            request = dict(source=source, model={'provider': 'essence', 'id': 'remember-this'}, schemaVersion=2,
-                           targets=[target], **({'cards': True} if place else {}))
-            snapshot = proposal.base(root, request, proposal.selected(request))
-            if place:
-                held = cards.parse(snapshot.files['cards:' + place[10:]])
-                if any(c.text == span for c in held):
-                    continue
-                change = {'card': cards.remembered(span, held)}
-            elif facts.duplicate(span, snapshot.target_text('portrait', facts.REMEMBER_SECTION)):
+            match = content.best_landscape(root, span)
+            action = args.get('actionLandscape')
+            place = match[0] if match else action if action in content.ids(root, 'landscape') else None
+            if place is None:
+                unsaved.append({'text': span, 'reason': 'no-landscape'})
                 continue
-            else:
-                change = {'append': span}
+            request = dict(source=source, model={'provider': 'essence', 'id': 'remember-this'}, schemaVersion=2,
+                           targets=[{'documentId': place}], cards=True)
+            snapshot = proposal.base(root, request, proposal.requested(request))
+            held = cards.parse(snapshot.files['cards:' + place[10:]])
+            if any(c.text == span for c in held):
+                continue
             snapshot.payload([{'role': 'user', 'text': entry['text']}])
-            edit = {**target, 'reason': facts.REMEMBERED, **change,
-                    'baseHash': learning.target_hash(snapshot.request_hash, target['documentId'],
-                                                     target.get('sectionId'))}
+            edit = {'documentId': place, 'reason': facts.REMEMBERED, 'card': cards.remembered(span, held),
+                    'baseHash': learning.target_hash(snapshot.request_hash, place, None)}
             try:
-                learning.checked_edits([edit], snapshot.targets, snapshot.request_hash, True, bool(place))
+                learning.checked_edits([edit], snapshot.targets, snapshot.request_hash, True, True)
                 outcome = learning.render(snapshot, [edit], proposal.known_texts(root))
                 if not outcome.applied:
                     raise learning.Refused('scan')
@@ -338,28 +279,22 @@ def remember(args):
             event = dict(kind='record', proposalId=opaque(), model=request['model'], source=source,
                          snapshotId=snapshot.id, requestHash=snapshot.request_hash,
                          outputHash=schema.digest(schema.encoded(span)), schemaVersion=2, targets=snapshot.targets,
-                         edits=[edit], suggestions=[], skipped=[], warnings=[], remembered=True,
-                         **({'cards': True} if place else {}))
+                         edits=[edit], suggestions=[], skipped=[], warnings=[], remembered=True, cards=True)
             commit_record(root, db, identity, history, event)
             approval = dict(kind='approve', transactionId=opaque(), proposalId=event['proposalId'])
             journal.commit(root, db, identity, history.names, approval, *landing(root, snapshot, outcome))
             history.names.append(approval['file'])
             event['status'] = 'approved'
             saved += 1
-    return {'saved': saved, 'refused': refused, **({'unsaved': unsaved} if with_cards and unsaved else {})}
+    return {'saved': saved, 'refused': refused, **({'unsaved': unsaved} if unsaved else {})}
 
 
 def record(args):
     with proposal.errors():
         schema.fields(args, (*proposal.COMMON, 'snapshotId', 'output'),
                       (*proposal.OPTIONAL, 'retryRejected', 'messages'))
-        targets = proposal.selected(args)
-        v2 = proposal.version(args) == learning.VERSION
-        if proposal.facts_run(args) or 'messages' in args:
-            schema.require(proposal.facts_run(args) and 'messages' in args and 'retryRejected' not in args)
-            raw = args['output']
-            schema.require(isinstance(raw, str) and 0 < len(schema.encoded(raw)) <= schema.MAX_OUTPUT)
-            return record_facts(args, targets, schema.digest(schema.encoded(raw)))
+        targets = proposal.requested(args)
+        schema.require(('messages' in args) == proposal.facts_run(args))
         schema.require(type(args.get('retryRejected', False)) is bool)
         raw = args['output']
         schema.require(isinstance(raw, str))
@@ -373,29 +308,22 @@ def record(args):
             conflict('The source overlaps a recorded range.')
         if existing and not (status == 'rejected' and args.get('retryRejected')):
             if (existing['snapshotId'] != args['snapshotId'] or existing['model'] != args['model']
-                    or existing['targets'] != list(targets) or existing['outputHash'] != output_hash
-                    or existing.get('schemaVersion', 1) != proposal.version(args)):
+                    or existing['targets'] != list(targets) or existing['outputHash'] != output_hash):
                 conflict('A different submission already exists for this source range.')
             return result(existing)
-        reply = {}
-        if v2:
-            snapshot, outcome, suggestions, known = proposal.validated_v2(root, args)
-            edits = outcome.applied
-            reply = dict(skipped=outcome.skipped, warnings=outcome.warnings)
-            extra = dict(schemaVersion=learning.VERSION, suggestions=suggestions, **reply,
-                         **({'cards': True} if snapshot.cards else {}))
-            reply.update(proposal.asked(outcome))
-        else:
-            snapshot, edits, _ = proposal.validated(root, args)
-            extra = {}
+        snapshot, outcome, suggestions, known = proposal.validated(root, args)
+        edits = outcome.applied
+        reply = dict(skipped=outcome.skipped, warnings=outcome.warnings)
+        extra = dict(schemaVersion=learning.VERSION, suggestions=suggestions, **reply,
+                     **({'cards': True} if snapshot.cards else {}))
+        reply.update(proposal.asked(outcome))
         event = dict(kind='record', proposalId=opaque(), model=args['model'], source=args['source'],
                      snapshotId=snapshot.id, requestHash=snapshot.request_hash, outputHash=output_hash,
                      targets=list(targets), edits=edits, **extra)
         with (nullcontext(db) if db is not None else journal.state(root, True)) as dest:
             journal.commit(root, dest, identity, history.names, event, {})
-        if v2:
-            # Nothing to approve: the suggestions reach the inbox now. Otherwise on approval.
-            reply['suggestionsDropped'] = 0 if edits else write_inbox(root, suggestions, known)
+        # Nothing to approve: the suggestions reach the inbox now. Otherwise on approval.
+        reply['suggestionsDropped'] = 0 if edits else write_inbox(root, suggestions, known)
         return {'proposalId': event['proposalId'], 'status': 'pending', **reply}
 
 
@@ -439,29 +367,11 @@ def decide(args, kind):
         files = {}
         expected = {}
         known = None
-        if kind == 'approve' and facts.fact_record(r):
-            # Learned facts apply to the portrait as it is now: a fact that waited for review still lands
-            # after the changes saved meanwhile. A fact already there is not added twice.
-            request = dict(source=r['source'], model=r['model'], schemaVersion=learning.VERSION,
-                           targets=[{'documentId': 'portrait', 'sectionId': s}
-                                    for s in dict.fromkeys(e['sectionId'] for e in r['edits'])])
-            snapshot = proposal.base(root, request, proposal.selected(request))
-            known = proposal.known_texts(root)
-            edits = [e for e in r['edits']
-                     if not facts.duplicate(e['append'], snapshot.target_text('portrait', e['sectionId']))]
-            if not edits:
-                conflict('These facts are already in memory.')
-            _, after = learning.render(snapshot, edits, known).changes['portrait']
-            files['portrait'] = (snapshot.text.encode(), after.encode())
-            expected['portrait'] = snapshot.identities['portrait']
-        elif kind == 'approve' and r.get('schemaVersion', 1) == learning.VERSION:
-            snapshot, outcome, _, known = proposal.validated_v2(root, proposal_args(r))
+        if kind == 'approve' and any(e['documentId'] == 'portrait' for e in r['edits']):
+            raise learning.Refused(proposal.PORTRAIT)
+        if kind == 'approve' and r.get('schemaVersion', 1) == learning.VERSION:
+            snapshot, outcome, _, known = proposal.validated(root, proposal_args(r))
             files, expected = landing(root, snapshot, outcome)
-        elif kind == 'approve':
-            snapshot, edits, after = proposal.validated(root, proposal_args(r))
-            expected = snapshot.identities
-            if edits:
-                files = {'portrait': (snapshot.text.encode(), after)}
         event = dict(kind=kind, transactionId=opaque(), proposalId=r['proposalId'])
         journal.commit(root, db, identity, h.names, event, files, expected)
         if known is not None and r['edits']:
@@ -496,8 +406,9 @@ def listing(args, audit):
 def undo(args, preview):
     with transaction(args) as (root, db, identity, _):
         h = History(db, identity)
-        tx = h.lookup(h.decisions, args['transactionId'])
-        if tx['kind'] != 'approve' or not tx['files'] or tx['transactionId'] in h.undone:
+        tx = h.lookup({**h.decisions, **h.edits}, args['transactionId'])
+        edit = tx['kind'] == 'edit'
+        if tx['kind'] not in ('approve', 'edit') or not tx['files'] or tx['transactionId'] in h.undone:
             conflict('This transaction has no changes available to undo.')
         # Records of Essence 4.0.0 and earlier also hold the checksum file. Undo leaves that file as it is.
         kinds = [k for k in tx['files'] if k != 'digest']
@@ -512,8 +423,10 @@ def undo(args, preview):
             before, after = (journal.load_blob(db, key, kind) for key in tx['files'][kind])
             files[kind] = (after, before)
         if preview:
-            return {'transactionId': args['transactionId'], 'changes': changes(h.proposals[tx['proposalId']], True)}
-        event = dict(kind='undo', transactionId=opaque(), proposalId=tx['proposalId'], undoOf=tx['transactionId'])
+            return {'transactionId': args['transactionId'],
+                    'changes': edited(*files['portrait']) if edit else changes(h.proposals[tx['proposalId']], True)}
+        event = dict(kind='edit', transactionId=opaque(), undoOf=tx['transactionId']) if edit else dict(
+            kind='undo', transactionId=opaque(), proposalId=tx['proposalId'], undoOf=tx['transactionId'])
         journal.commit(root, db, identity, h.names, event, files, expected)
         return {k: event[k] for k in ('transactionId', 'undoOf')}
 

@@ -69,14 +69,13 @@ class Cards(unittest.TestCase):
         base = dict(model=MODEL, schemaVersion=2, facts=True, cards=True, actionLandscape='landscape:rules',
                     source=dict(profileId='demo', sessionId='one', branchId='main', start=self.start, end=self.start,
                                 firstId=f'm{self.start}', lastId=f'm{self.start}'),
-                    targets=[dict(documentId='portrait', sectionId='episodes'), dict(documentId=target),
-                             dict(documentId='landscape:new')])
+                    targets=[dict(documentId=target), dict(documentId='landscape:new')])
         prepared = self.ok('proposal.prepare', messages=messages, **base)
         prompt = json.loads(prepared['prompt'])
         seen = {t['documentId']: t for t in prompt['targets']}
         changes = [dict(documentId=target, baseHash=seen[target]['baseHash'], reason='The person said so.', **e)
                    for e in [*({'card': c} for c in found), *edits]]
-        output = dict(schemaVersion=2, requestHash=prompt['requestHash'], edits=changes, facts=[], suggestions=[])
+        output = dict(schemaVersion=2, requestHash=prompt['requestHash'], edits=changes, suggestions=[])
         reply = self.ok('proposal.record', snapshotId=prepared['snapshotId'], output=json.dumps(output),
                         messages=messages, **base)
         self.ok('proposal.approve', proposalId=reply['proposalId'])

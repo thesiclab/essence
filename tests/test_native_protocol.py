@@ -171,14 +171,13 @@ runpy.run_path(sys.argv[1], run_name='__main__')
         (self.root / 'other.txt').touch()
         self.assertEqual(self.call('store.inspect')['error']['code'], 'not_store')
 
-    def test_private_neutral_create_and_no_overwrite(self):
+    def test_private_create_starts_with_the_identity_alone_and_never_overwrites(self):
         q = json.dumps(dict(v=1, id='test', op='store.create', args=dict(path=str(self.root), scope='personal')))
         self.assertEqual(self.raw(q.encode(), umask=0o777)['result']['kind'], 'native')
         seed = (self.root / 'portrait.md').read_text()
         headings = [line for line in seed.splitlines() if line.startswith('### ')]
-        self.assertEqual(len(headings), 11)
-        self.assertEqual(headings[0], '### 1. IDENTITY')
-        self.assertNotIn('~/.claude', seed)
+        self.assertEqual(headings, ['### 1. IDENTITY'])
+        self.assertEqual(seed, (REPO / 'templates/portrait.md').read_text())
         self.assertEqual(json.loads((self.root / META).read_text())['scope'], 'personal')
         for p in (self.root, *self.root.rglob('*')):
             self.assertFalse(p.is_symlink())

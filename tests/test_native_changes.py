@@ -37,9 +37,10 @@ class Changes(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve() / 'store'
-        self.doc = self.root / 'portrait.md'
+        self.portrait = self.root / 'portrait.md'
         self.stamp = self.root / 'portrait.md.sha256'
         self.ok('store.create', scope='personal')
+        self.doc = protocol.orchard(self.root)
         self.original = self.doc.read_bytes()
         self.key = dict(profileId='demo', sessionId='one', branchId='main')
 
@@ -55,12 +56,13 @@ class Changes(unittest.TestCase):
         end = start if end is None else end
         source = dict(self.key, profileId=profile, start=start, end=end, firstId=f'm{start}', lastId=f'm{end}')
         model = dict(provider='fixture', id='example')
-        prepared = self.ok('proposal.prepare', source=source, model=model,
+        base = dict(source=source, model=model, schemaVersion=2, targets=[dict(documentId='landscape:orchard')])
+        prepared = self.ok('proposal.prepare', **base,
                            messages=[dict(role='user', text='Short notes please.')])
         prompt = json.loads(prepared['prompt'])
         edit = dict(protocol.WIRE['modelOutput']['edits'][0], baseHash=prompt['targets'][0]['baseHash'])
-        return dict(source=source, model=model, snapshotId=prepared['snapshotId'],
-                    output=json.dumps({'schemaVersion': 1, 'requestHash': prompt['requestHash'],
+        return dict(base, snapshotId=prepared['snapshotId'],
+                    output=json.dumps({'schemaVersion': 2, 'requestHash': prompt['requestHash'],
                                        'edits': [] if empty else [edit]}))
 
     def record(self, **args):
@@ -81,7 +83,7 @@ class Changes(unittest.TestCase):
         self.ok('proposal.approve', proposalId=pid)
         data = self.doc.read_bytes()
         self.assertFalse(self.stamp.exists())
-        self.assertIn(change['after'].encode(), data.split(b'### 2. COMMUNICATION')[1].split(b'### 3.')[0])
+        self.assertEqual(data, self.original + change['after'].encode() + b'\n')
         self.assertEqual(self.record(**args), pid)
         self.ok('proposal.approve', proposalId=pid)
         tx, = self.history()
@@ -122,33 +124,7 @@ class Changes(unittest.TestCase):
             args = self.stage_args(start)
             return args, self.record(**args)
 
-    def test_undo_of_an_old_record_restores_the_portrait_and_leaves_the_checksum_file(self):
-        for number, had_file in enumerate((False, True), 1):
-            with self.subTest(had_file=had_file):
-                if had_file:
-                    self.old_stamp(self.original)
-                else:
-                    self.stamp.unlink(missing_ok=True)
-                reply = self.hooked_approve(self.old_record(number)[1], OLD_FORMAT)
-                self.assertTrue(reply['ok'], reply)
-                event = json.loads(max((self.root/'.essence-state').glob('event-*.json')).read_bytes())
-                self.assertEqual(set(event['files']), {'portrait', 'digest'})
-                applied, stamp = self.doc.read_bytes(), self.stamp.read_bytes()
-                self.assertNotEqual(applied, self.original)
-                tid = self.history()[0]['transactionId']
-                self.ok('history.previewUndo', transactionId=tid)
-                self.ok('history.undo', transactionId=tid)
-                self.assertEqual((self.doc.read_bytes(), self.stamp.read_bytes()), (self.original, stamp))
-                self.assertEqual(self.history()[0]['kind'], 'undo')
-
-    def test_old_record_can_be_undone_after_the_checksum_file_was_deleted(self):
-        self.hooked_approve(self.old_record(1)[1], OLD_FORMAT)
-        self.stamp.unlink()
-        self.ok('history.undo', transactionId=self.history()[0]['transactionId'])
-        self.assertEqual(self.doc.read_bytes(), self.original)
-        self.assertFalse(self.stamp.exists())
-
-    def test_proposal_waiting_since_an_old_version_can_be_approved(self):
+    def test_landscape_proposal_waiting_since_an_old_version_can_be_approved(self):
         self.old_stamp(self.original)
         args, pid = self.old_record(1)
         self.assertNotEqual(args['snapshotId'], self.stage_args(1)['snapshotId'])
@@ -156,45 +132,41 @@ class Changes(unittest.TestCase):
         self.assertNotEqual(self.doc.read_bytes(), self.original)
 
     def test_facts_run_prepared_by_an_old_version_can_be_recorded_and_approved(self):
-        cases = ((False, {}, 'The orchard app ships on Friday.'), (True, {}, 'The pear app ships on Monday.'),
-                 (True, {'cards': True}, 'The plum app ships on Tuesday.'))
-        for number, (had_file, extra, span) in enumerate(cases, 1):
-            with self.subTest(had_file=had_file, **extra):
-                messages = [dict(role='user', text=span)]
-                self.stamp.unlink(missing_ok=True)
-                if had_file:
-                    self.old_stamp(self.doc.read_bytes())
-                source = dict(self.key, start=number, end=number, firstId=f'm{number}', lastId=f'm{number}')
-                base = dict(source=source, model=dict(provider='fixture', id='example'), schemaVersion=2, facts=True,
-                            targets=[dict(documentId='portrait', sectionId='active-context')], **extra)
-                prepared = self.hooked(OLD_FORMAT, 'proposal.prepare', messages=messages, **base)['result']
-                fact = dict(message=0, sectionId='active-context', kind='change', span=span, conflicts=None)
-                output = dict(schemaVersion=2, requestHash=json.loads(prepared['prompt'])['requestHash'],
-                              edits=[], suggestions=[], facts=[fact])
-                pid = self.record(snapshotId=prepared['snapshotId'], output=json.dumps(output), messages=messages, **base)
-                self.ok('proposal.approve', proposalId=pid)
-                self.assertIn(f'- {span}\n', self.doc.read_text())
+        messages = [dict(role='user', text='The pears ship on Friday.')]
+        base = dict(source=dict(self.key, start=1, end=1, firstId='m1', lastId='m1'), schemaVersion=2, facts=True,
+                    model=dict(provider='fixture', id='example'), targets=[dict(documentId='landscape:orchard')])
+        prepared = self.hooked(OLD_FORMAT, 'proposal.prepare', messages=messages, **base)['result']
+        prompt = json.loads(prepared['prompt'])
+        edit = dict(documentId='landscape:orchard', baseHash=prompt['targets'][0]['baseHash'], reason='A new fact.',
+                    append='- The pears ship on Friday.')
+        output = dict(schemaVersion=2, requestHash=prompt['requestHash'], edits=[edit], suggestions=[])
+        pid = self.record(snapshotId=prepared['snapshotId'], output=json.dumps(output), messages=messages, **base)
+        self.ok('proposal.approve', proposalId=pid)
+        self.assertIn('- The pears ship on Friday.\n', self.doc.read_text())
 
-    def test_interrupted_old_approval_is_restored(self):
-        self.old_stamp(self.original)
+    def test_interrupted_old_portrait_change_is_restored(self):
+        portrait = self.portrait.read_bytes()
+        self.old_stamp(portrait)
         stamp = self.stamp.read_bytes()
-        pid = self.old_record(1)[1]
+        page = self.ok('browse.read', id='portrait')
+        edit = dict(id='portrait', baseHash=page['baseHash'], text=page['text'] + 'More.\n')
         for swaps in (1, 2):
             with self.subTest(swaps=swaps):
-                self.crash('proposal.approve', {'proposalId': pid}, 'after', OLD_FORMAT, swaps)
-                self.assertNotEqual(self.doc.read_bytes(), self.original)
+                self.crash('browse.edit', edit, 'after', OLD_FORMAT, swaps)
+                self.assertNotEqual(self.portrait.read_bytes(), portrait)
                 self.assertEqual(self.stamp.read_bytes() == stamp, swaps == 1)
                 self.assertTrue(self.ok('proposal.recover')['recovered'])
-                self.assertEqual((self.doc.read_bytes(), self.stamp.read_bytes()), (self.original, stamp))
+                self.assertEqual((self.portrait.read_bytes(), self.stamp.read_bytes()), (portrait, stamp))
 
     def test_leftover_checksum_file_never_blocks_or_changes(self):
+        portrait = self.portrait.read_bytes()
         self.old_stamp(b'an older portrait')
         self.stamp.chmod(0o400)
         stale = self.stamp.read_bytes()
-        self.ok('proposal.approve', proposalId=self.record(**self.stage_args(1)))
-        self.assertNotEqual(self.doc.read_bytes(), self.original)
-        self.ok('history.undo', transactionId=self.history()[0]['transactionId'])
-        self.assertEqual((self.doc.read_bytes(), self.stamp.read_bytes()), (self.original, stale))
+        named = self.ok('portrait.setName', name='Alex')
+        self.assertNotEqual(self.portrait.read_bytes(), portrait)
+        self.ok('history.undo', transactionId=named['transactionId'])
+        self.assertEqual((self.portrait.read_bytes(), self.stamp.read_bytes()), (portrait, stale))
 
     def test_record_preserves_unrelated_private_scratch_file(self):
         state = self.root/'.essence-state'
@@ -238,7 +210,7 @@ class Changes(unittest.TestCase):
 def change(db, name, raw):
     original(db, name, raw)
     if name == j.JOURNAL:
-        drop('../portrait.md', db)
+        drop('../landscapes/orchard.md', db)
 j.publish = change''', 'exchange': '''original = j.exchange
 def change(src_fd, src, dst_fd, dst):
     j.exchange = original
@@ -287,7 +259,7 @@ j.publish = fail''')
         reply = self.hooked_approve(pid, '''original = j.move
 def change(root, db, event, rollback):
     if not rollback:
-        with os.fdopen(os.open('portrait.md', os.O_WRONLY|os.O_APPEND, dir_fd=root), 'ab') as f:
+        with os.fdopen(os.open('landscapes/orchard.md', os.O_WRONLY|os.O_APPEND, dir_fd=root), 'ab') as f:
             f.write(b'Editor note.')
     original(root, db, event, rollback)
 j.move = change''')
@@ -312,7 +284,7 @@ j.move = change''')
             loosen()
             self.crash('proposal.approve', {'proposalId': pid}, 'before')
             self.assertEqual(state.stat().st_mode & 0o777, 0o700)  # The group bits are the ACL mask.
-            self.assertTrue(list(state.glob('held-*-portrait')))
+            self.assertTrue(list(state.glob('held-*-landscape:orchard')))
             self.ok('proposal.recover')
         staged = set(state.glob('held-*'))
         grant(7)
@@ -325,7 +297,7 @@ j.move = change''')
         reply = self.hooked_approve(self.record(**args), '''original = j.move
 def write_old(root, db, event, rollback):
     j.move = original
-    with os.fdopen(os.open('portrait.md', os.O_WRONLY|os.O_APPEND,dir_fd=root),'ab') as f:
+    with os.fdopen(os.open('landscapes/orchard.md', os.O_WRONLY|os.O_APPEND,dir_fd=root),'ab') as f:
         original(root, db, event, rollback)
         f.write(b'Late editor note.')
 j.move = write_old''')
@@ -340,7 +312,7 @@ j.move = write_old''')
             f.write(b'Late editor note.')
         self.assertEqual(self.call('history.list', profileId='demo')['error']['code'], 'conflict')
         self.assertEqual(self.doc.read_bytes(), applied)
-        held, = (self.root/'.essence-state').glob('held-*-portrait')
+        held, = (self.root/'.essence-state').glob('held-*-landscape:orchard')
         self.assertEqual(held.read_bytes(), self.original+b'Late editor note.')
 
     def move_to_copy(self):
@@ -349,7 +321,7 @@ j.move = write_old''')
         shutil.copytree(self.root, copy)
         for path in copy.rglob('*'):
             os.utime(path, (1_700_000_000, 1_700_000_000))
-        self.root, self.doc = copy, copy/'portrait.md'
+        self.root, self.doc = copy, copy/'landscapes/orchard.md'
 
     def test_copied_store_reads_history_learns_and_undoes_an_older_change(self):
         args = self.stage_args(1)
@@ -369,7 +341,7 @@ j.move = write_old''')
         args = self.stage_args(1)
         self.ok('proposal.approve', proposalId=self.record(**args))
         self.move_to_copy()
-        held, = (self.root/'.essence-state').glob('held-*-portrait')
+        held, = (self.root/'.essence-state').glob('held-*-landscape:orchard')
         held.write_bytes(self.original.swapcase())  # The same size, other content.
         self.assertEqual(self.call('proposal.status', source=args['source'])['error']['code'], 'conflict')
         held.write_bytes(self.original)
@@ -384,7 +356,7 @@ j.move = write_old''')
         applied = self.doc.read_bytes()
         reply = self.hooked('''original = j.commit
 def edit(root, *args):
-    with os.fdopen(os.open('portrait.md', os.O_WRONLY|os.O_APPEND, dir_fd=root), 'ab') as f:
+    with os.fdopen(os.open('landscapes/orchard.md', os.O_WRONLY|os.O_APPEND, dir_fd=root), 'ab') as f:
         f.write(b'Late editor note.')
     original(root, *args)
 j.commit = edit''', 'history.undo', transactionId=tid)
@@ -592,7 +564,7 @@ runpy.run_path(sys.argv[3],run_name='__main__')'''
         self.crash('proposal.approve', {'proposalId':pid}, 'after')
         path = self.root/'.essence-state/pending.json'
         event = json.loads(path.read_bytes())
-        event['files']['portrait'].reverse()
+        event['files']['landscape:orchard'].reverse()
         path.write_text(json.dumps(event))
         seen = self.doc.read_bytes()
         self.assertEqual(self.call('proposal.recover')['error']['code'], 'unsafe_store')
@@ -603,3 +575,69 @@ runpy.run_path(sys.argv[3],run_name='__main__')'''
         state = self.root/'.essence-state'
         (state/'not-a-document').symlink_to(self.doc)
         self.assertEqual(self.call('store.inspect')['error']['code'], 'unsafe_store')
+
+
+class OldStores(unittest.TestCase):
+    """Stores written by the released engines 4.0.0 and 5.0.0, whose learning changed the portrait."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.saved = json.loads((protocol.ROOT / 'tests/fixtures/old-stores.json').read_text())
+
+    def open(self, version, name):
+        self.root = self.home / version / name
+        for path, text in self.saved[version][name].items():
+            file = self.root / path
+            file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            file.write_text(text)
+            file.chmod(0o600)
+        for folder in (self.root, self.root / '.essence-state'):
+            folder.chmod(0o700)
+        self.doc = self.root / 'portrait.md'
+
+    def call(self, op, **args):
+        return protocol.call(op, dict(path=str(self.root), **args))
+
+    def ok(self, op, **args):
+        reply = self.call(op, **args)
+        self.assertTrue(reply['ok'], reply)
+        return reply['result']
+
+    def test_a_record_that_changed_the_portrait_is_read_reviewed_and_undone(self):
+        for version, name in (('4.0.0', 'approved'), ('5.0.0', 'grammar1'), ('5.0.0', 'fact'), ('5.0.0', 'landscape')):
+            with self.subTest(version=version, name=name):
+                self.open(version, name)
+                stamp = self.root / 'portrait.md.sha256'
+                left = stamp.read_bytes() if stamp.exists() else None
+                self.assertNotEqual(self.doc.read_text(), self.saved['portrait'])
+                item, = self.ok('proposal.list', profileId='demo')['items']
+                self.assertEqual(item['status'], 'approved')
+                review = self.ok('proposal.review', proposalId=item['proposalId'])['changes']
+                self.assertIn(review[-1]['after'], self.doc.read_text())
+                tid = self.ok('history.list', profileId='demo')['items'][0]['transactionId']
+                preview = self.ok('history.previewUndo', transactionId=tid)['changes']
+                self.assertEqual([c['before'] for c in preview], [c['after'] for c in review])
+                self.ok('history.undo', transactionId=tid)
+                self.assertEqual(self.doc.read_text(), self.saved['portrait'])
+                self.assertFalse((self.root / 'landscapes/pastry.md').exists())
+                self.assertEqual(stamp.read_bytes() if stamp.exists() else None, left)
+
+    def test_a_portrait_change_still_waiting_can_be_rejected_but_not_approved(self):
+        for version, count in (('4.0.0', 1), ('5.0.0', 2)):
+            with self.subTest(version=version):
+                self.open(version, 'pending')
+                items = self.ok('proposal.list', profileId='demo')['items']
+                self.assertEqual([i['status'] for i in items], ['pending'] * count)
+                if version == '5.0.0':
+                    waiting = self.ok('learning.pendingFacts', profileId='demo')['sections']
+                    self.assertEqual([f['text'] for f in waiting['active-context']], ['Maybe the demo moves to Tuesday.'])
+                    self.assertTrue(self.ok('proposal.status', source=items[0]['source'])['held'])
+                for item in items:
+                    self.assertTrue(self.ok('proposal.review', proposalId=item['proposalId'])['changes'])
+                    error = self.call('proposal.approve', proposalId=item['proposalId'])['error']
+                    self.assertEqual(error, {'code': 'refused', 'message':
+                                             'The proposal was refused: learning no longer changes the portrait.'})
+                    self.assertEqual(self.ok('proposal.reject', proposalId=item['proposalId'])['status'], 'rejected')
+                self.assertEqual(self.doc.read_text(), self.saved['portrait'])

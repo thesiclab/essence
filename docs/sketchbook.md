@@ -4,13 +4,13 @@ The sketchbook is the agent's running notes: what happened today, what is in fli
 
 The sketchbook is the sixth part of Essence. The portrait says who the agent is. A landscape is the ground of one area of work. A stroke is how it does one thing there. A brush is what it can touch. The studio is its own time. None of them says what is happening right now. After a compaction or a new session, the portrait gives the agent back its character. The sketchbook lets it pick the thread back up.
 
-A painter keeps a sketchbook every day. Most of it is never shown. What keeps coming back gets painted properly. The same holds here: a pattern that keeps showing up in the sketches becomes a rule in the portrait, a fact in a landscape, or a stroke.
+A painter keeps a sketchbook every day. Most of it is never shown. What keeps coming back gets painted properly. The same holds here: a pattern that keeps showing up in the sketches becomes a card or a fact in a landscape, or a stroke.
 
 The folder is the **sketchbook**. Each entry in it is a **sketch**.
 
 ## Why
 
-An agent that works for weeks with one person builds up a lot of state that is true only for a day or two: a job running, a question waiting, a list of what to do next. That state does not belong in the portrait (it holds what stays true for weeks) or in a landscape (it holds what is true now, without history). It needs its own place.
+An agent that works for weeks with one person builds up a lot of state that is true only for a day or two: a job running, a question waiting, a list of what to do next. That state does not belong in the portrait (it holds who the agent is) or in a landscape (it holds what is true now, without history). It needs its own place.
 
 A single running notes file works at first and then outgrows itself. Past a few hundred kilobytes it can only be read with grep, never whole, and every program that reads it gets slower. The sketchbook keeps the habit of one running file and adds two things: one file per month, and a stable pointer to the current month.
 
@@ -94,8 +94,8 @@ Exit codes: 0 done (rotated, nothing to do, or a dry run); 1 an unexpected error
 
 ## How it connects to the rest of Essence
 
-- **To the portrait.** The portrait keeps what holds for weeks. The sketchbook keeps the day. A lesson or a decision that keeps coming back in the sketches is a candidate for a portrait rule.
-- **To landscapes.** When a thread changes state, a sketch records the moment and the landscape gets rewritten to say what is true now. A landscape holds no history; the sketchbook keeps it.
+- **To the portrait.** None. The portrait says who the agent is. The sketchbook keeps the day.
+- **To landscapes.** When a thread changes state, a sketch records the moment and the landscape gets rewritten to say what is true now. A lesson or a decision that keeps coming back in the sketches belongs there too. A landscape holds no history; the sketchbook keeps it.
 - **To strokes.** A procedure that shows up in the sketches twice becomes a stroke.
 - **To the studio.** None. The studio's journal is the agent's own and stays separate.
 - **To the hooks.** The session-start hook names the sketchbook and the parts to read, with the scope. The nudge hook asks the agent to bring the sketchbook up to date and warns past the size mark. A Stop check (`hooks/essence-check.py`) can read the In flight block from `current.md`.

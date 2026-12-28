@@ -14,7 +14,7 @@ const steps = [
   {
     title: 'A landscape gets read',
     body: [
-      'The last section of the portrait lists each landscape with its trigger words.',
+      'The SessionStart hook lists each landscape with one line about it.',
       'When the conversation touches one, the agent reads that file whole before it acts.',
       'It does this once per session. Nobody has to remember to ask.',
     ],
@@ -77,7 +77,7 @@ const steps = [
           <span><span class="arrow" aria-hidden="true">→</span> agent updates the landscape as threads change</span>
         </li>
         <li>
-          <span class="route-dots"><Dot kind="portrait" /><Dot kind="landscape" /></span>
+          <span class="route-dots"><Dot kind="landscape" /></span>
           <b>compaction or session end</b>
           <span><span class="arrow" aria-hidden="true">→</span> synthesis job (next section)</span>
         </li>

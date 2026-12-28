@@ -12,14 +12,13 @@
 #   - Lists the landscapes, one line each, made from the files by
 #     essence_pages.py.
 #
-# It also prints two older notes: a drift-check notice (only if the flag
-# file from version 2 exists; version 3 never writes it) and a note when
-# the last synthesis did not change the portrait.
+# It also prints an older note: a drift-check notice (only if the flag
+# file from version 2 exists; version 3 never writes it).
 #
 # Settings: ESSENCE_DIR (default ~/.claude/essence),
 #           ESSENCE_PERSON (default "the person"), the name used in the notes,
-#           ESSENCE_PORTRAIT_MAX (default 160000), the synthesis hard cap;
-#           the size warning starts at 90% of it.
+#           ESSENCE_PORTRAIT_MAX (default 160000): the size warning
+#           starts at 90% of it.
 #           ESSENCE_SKETCHBOOK_SCOPE (work|all, default work), named in the
 #           sketchbook note, printed when sketchbook/current.md exists.
 # Wire into ~/.claude/settings.json as the SessionStart hook command.
@@ -45,23 +44,11 @@ if [ -f "$DRIFT_DUE_FLAG" ]; then
 "
 fi
 
-# --- Synthesis status snapshot ---------------------------------------------
-STATUS_NOTE=""
-if [ -f "$STATUS_FILE" ]; then
-  LAST_RUN=$(jq -r '.last_run // "unknown"' "$STATUS_FILE" 2>/dev/null)
-  PORTRAIT_CHANGED=$(jq -r '.portrait_changed // false' "$STATUS_FILE" 2>/dev/null)
-  AGENT_EXIT=$(jq -r '.agent_exit // 0' "$STATUS_FILE" 2>/dev/null)
-  if [ "$PORTRAIT_CHANGED" = "false" ]; then
-    STATUS_NOTE="> ℹ Last synthesis (${LAST_RUN}) did not change the portrait. agent_exit=${AGENT_EXIT}. Either the session was routine, or the synthesis pipeline failed silently. Check \`~/.claude/essence/last-synthesis.log\`.
-"
-  fi
-fi
-
 # --- Output -------------------------------------------------------------------
 echo "## Essence Portrait"
 echo ""
-if [ -n "$DRIFT_NOTE$STATUS_NOTE" ]; then
-  echo "$DRIFT_NOTE$STATUS_NOTE"
+if [ -n "$DRIFT_NOTE" ]; then
+  echo "$DRIFT_NOTE"
 fi
 PORTRAIT_BYTES=$(wc -c < "$PORTRAIT_FILE" 2>/dev/null | tr -d ' ')
 PORTRAIT_LINES=$(wc -l < "$PORTRAIT_FILE" 2>/dev/null | tr -d ' ')
@@ -75,14 +62,13 @@ awk '/^### 1\. IDENTITY/{p=1} /^### 2\./{p=0} p' "$PORTRAIT_FILE"
 
 # Exact Read ranges, each ~55 KB, about 18k tokens (one Read call is capped at 25k), so the whole core loads in a few reads.
 CHUNKS=$(awk -v max=55000 'BEGIN{start=1;b=0} {len=length($0)+1; if(b+len>max && NR>start){printf "offset=%d limit=%d; ", start, NR-start; start=NR; b=0} b+=len} END{printf "offset=%d limit=%d", start, NR-start+1}' "$PORTRAIT_FILE")
-# Warn at 90% of the synthesis hard cap (ESSENCE_PORTRAIT_MAX, same default as
-# essence-synthesize.sh), so there is room to trim before runs are refused.
+# The whole portrait is read at every start. Warn when it gets long.
 PORTRAIT_MAX="${ESSENCE_PORTRAIT_MAX:-160000}"
 case "$PORTRAIT_MAX" in ''|*[!0-9]*) PORTRAIT_MAX=160000 ;; esac
 PORTRAIT_WARN=$(( PORTRAIT_MAX * 9 / 10 ))
 SIZE_NOTE=""
 if [ "${PORTRAIT_BYTES:-0}" -gt "$PORTRAIT_WARN" ]; then
-  SIZE_NOTE="> ⚠ **PORTRAIT NEAR ITS CAP**: portrait is ${PORTRAIT_BYTES} bytes. The warning starts at ${PORTRAIT_WARN} bytes (90% of the cap). At ${PORTRAIT_MAX} bytes (ESSENCE_PORTRAIT_MAX) synthesis refuses any run that makes it bigger. Tell ${PERSON}; dedupe and move stale ACTIVE CONTEXT to section 10.
+  SIZE_NOTE="> ⚠ **THE PORTRAIT IS LONG**: ${PORTRAIT_BYTES} bytes. The warning starts at ${PORTRAIT_WARN} bytes (90% of ESSENCE_PORTRAIT_MAX, ${PORTRAIT_MAX}). Tell ${PERSON}, so they can shorten it.
 "
 fi
 [ -n "$SIZE_NOTE" ] && echo "$SIZE_NOTE"
@@ -92,7 +78,7 @@ cat <<EOF
 > 🧠 **READ YOUR ENTIRE PORTRAIT NOW, before your first reply. Every session start and every compaction, no exceptions.**
 > Only IDENTITY is inlined above. Read \`${PORTRAIT_FILE/#"$HOME"/\~}\` (${PORTRAIT_LINES} lines, ${PORTRAIT_BYTES} bytes) with these exact Read calls, in parallel: ${CHUNKS}
 > Standing rule: read the ENTIRE portrait at every session start and after every compaction. Never skip, never sample.
-> Then tell ${PERSON} in one short line that the portrait is loaded. Sections 2-10 are how ${PERSON} wants you to work.
+> Then tell ${PERSON} in one short line that the portrait is loaded. Any sections after the Identity are how ${PERSON} wants you to work.
 EOF
 
 # --- The landscape list -------------------------------------------------------

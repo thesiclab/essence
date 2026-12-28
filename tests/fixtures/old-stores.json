@@ -1,0 +1,209 @@
+{
+ "portrait": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+ "4.0.0": {
+  "approved": {
+   ".essence-state/blob-12119977067cf95eb2aed8704593ee80f1ebaa7cd4ad67f926f1c663443da81f": "f608bc73ba8c155a56ac469b4ebb832a841046d062252d40465718321eb313fd  portrait.md\n",
+   ".essence-state/blob-c3e6efd65f8bbb7efeb99d14c8d6304d9a94c98052fe3bef8ad885b4f034b9dd": "d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd  portrait.md\n",
+   ".essence-state/blob-d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/blob-f608bc73ba8c155a56ac469b4ebb832a841046d062252d40465718321eb313fd": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n- The person prefers short summaries.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/event-0000000000000001.json": "{\"checksum\":\"269d361dc745e00687bf1ba3f772d1c7bc9658ee6baecac85823d2fcb6b73192\",\"edits\":[{\"append\":\"The person prefers short summaries.\",\"baseHash\":\"b0855bd8d14e2748fb794850a6f3ed918b0cb9329056ef7089b4d2ef4765f138\",\"documentId\":\"portrait\",\"reason\":\"The person asked for shorter summaries.\",\"sectionId\":\"communication\"}],\"file\":\"event-0000000000000001.json\",\"files\":{},\"images\":{},\"kind\":\"record\",\"model\":{\"id\":\"example\",\"provider\":\"fixture\"},\"outputHash\":\"04f21df3144f0fd729a508085ad46f7b650140bf8414bf0b362c336964eee980\",\"proposalId\":\"0705e80d00334696b83dd4d42990fc2f\",\"requestHash\":\"290ec3bbc296d1c1bcc6ffe75136a0b8\",\"snapshotId\":\"290ec3bbc296d1c1bcc6ffe75136a0b85c665b941c5e201886b6c96003a72a51\",\"source\":{\"branchId\":\"main\",\"end\":1,\"firstId\":\"m1\",\"lastId\":\"m1\",\"profileId\":\"demo\",\"sessionId\":\"one\",\"start\":1},\"store\":\"cf0ae1c150764fd8ad7e06dc558d0487\",\"targets\":[\"communication\",\"lessons\"],\"version\":1}",
+   ".essence-state/event-0000000000000002.json": "{\"checksum\":\"a0eef78395fc5326836bbf487bb89d384d3bab6efe2162b6356dde8d7eea8cf9\",\"file\":\"event-0000000000000002.json\",\"files\":{\"digest\":[\"c3e6efd65f8bbb7efeb99d14c8d6304d9a94c98052fe3bef8ad885b4f034b9dd\",\"12119977067cf95eb2aed8704593ee80f1ebaa7cd4ad67f926f1c663443da81f\"],\"portrait\":[\"d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd\",\"f608bc73ba8c155a56ac469b4ebb832a841046d062252d40465718321eb313fd\"]},\"images\":{\"digest\":[[64512,3150496,1798424249830421133,78,33152,1001,1001,\"c3e6efd65f8bbb7efeb99d14c8d6304d9a94c98052fe3bef8ad885b4f034b9dd\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"],[64512,3150511,1798424250042385147,78,33152,1001,1001,\"12119977067cf95eb2aed8704593ee80f1ebaa7cd4ad67f926f1c663443da81f\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"]],\"portrait\":[[64512,3150497,1798424249830249269,336,33152,1001,1001,\"d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"],[64512,3150508,1798424250037052124,374,33152,1001,1001,\"f608bc73ba8c155a56ac469b4ebb832a841046d062252d40465718321eb313fd\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"]]},\"kind\":\"approve\",\"proposalId\":\"0705e80d00334696b83dd4d42990fc2f\",\"store\":\"cf0ae1c150764fd8ad7e06dc558d0487\",\"transactionId\":\"6b48fb0dc5a746a7916331fc3af6c01a\",\"version\":1}",
+   ".essence-state/held-6b48fb0dc5a746a7916331fc3af6c01a-digest": "d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd  portrait.md\n",
+   ".essence-state/held-6b48fb0dc5a746a7916331fc3af6c01a-portrait": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/seal-event-0000000000000001.json": "269d361dc745e00687bf1ba3f772d1c7bc9658ee6baecac85823d2fcb6b73192",
+   ".essence-state/seal-event-0000000000000002.json": "a0eef78395fc5326836bbf487bb89d384d3bab6efe2162b6356dde8d7eea8cf9",
+   ".essence-store.json": "{\"format\":1,\"scope\":\"personal\",\"storeId\":\"cf0ae1c150764fd8ad7e06dc558d0487\"}\n",
+   "portrait.md": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n- The person prefers short summaries.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   "portrait.md.sha256": "f608bc73ba8c155a56ac469b4ebb832a841046d062252d40465718321eb313fd  portrait.md\n"
+  },
+  "pending": {
+   ".essence-state/event-0000000000000001.json": "{\"checksum\":\"76d9bea181531ec448227b90803b4b3b2a640e7b8f5569ee3316dc1faa1851fa\",\"edits\":[{\"append\":\"The person prefers short summaries.\",\"baseHash\":\"719ce5f06436dfb627ed91082e80125882bdc79a7988c552f31290295cac2f24\",\"documentId\":\"portrait\",\"reason\":\"The person asked for shorter summaries.\",\"sectionId\":\"communication\"}],\"file\":\"event-0000000000000001.json\",\"files\":{},\"images\":{},\"kind\":\"record\",\"model\":{\"id\":\"example\",\"provider\":\"fixture\"},\"outputHash\":\"c236cec682841450cb0cdc80fb609894da8c23da7c1f8c9fe0319d7c90dd20c8\",\"proposalId\":\"2b0bf31f6cb74be29917286dbbef1d32\",\"requestHash\":\"1a8b4e68a4445f57d78424f2edf418ac\",\"snapshotId\":\"1a8b4e68a4445f57d78424f2edf418ac82f9f03448cee9f265ab6583c3659044\",\"source\":{\"branchId\":\"main\",\"end\":1,\"firstId\":\"m1\",\"lastId\":\"m1\",\"profileId\":\"demo\",\"sessionId\":\"one\",\"start\":1},\"store\":\"b19fe6d18f9a46ee9b646eea023605a5\",\"targets\":[\"communication\",\"lessons\"],\"version\":1}",
+   ".essence-state/seal-event-0000000000000001.json": "76d9bea181531ec448227b90803b4b3b2a640e7b8f5569ee3316dc1faa1851fa",
+   ".essence-store.json": "{\"format\":1,\"scope\":\"personal\",\"storeId\":\"b19fe6d18f9a46ee9b646eea023605a5\"}\n",
+   "portrait.md": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   "portrait.md.sha256": "d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd  portrait.md\n"
+  }
+ },
+ "5.0.0": {
+  "grammar1": {
+   ".essence-state/blob-d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/blob-f608bc73ba8c155a56ac469b4ebb832a841046d062252d40465718321eb313fd": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n- The person prefers short summaries.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/event-0000000000000001.json": "{\"checksum\":\"7cb862f5760639fefc3cad5714c6a11b635a6d19e8bf9adecd7449bace0d81ce\",\"edits\":[{\"append\":\"The person prefers short summaries.\",\"baseHash\":\"f74044954bf562a61c212adc41ac26fe03c8a0c7da5862bd8ede58264bcd5b6f\",\"documentId\":\"portrait\",\"reason\":\"The person asked for shorter summaries.\",\"sectionId\":\"communication\"}],\"file\":\"event-0000000000000001.json\",\"files\":{},\"images\":{},\"kind\":\"record\",\"model\":{\"id\":\"example\",\"provider\":\"fixture\"},\"outputHash\":\"bcae898d769dafb77bf75350c4d146a10f0267c6c87f7474efd7d1449605cf4f\",\"proposalId\":\"ec685f15645640daa89302877603265c\",\"requestHash\":\"de88d232d54d1a37961ac6ce722be6ae\",\"snapshotId\":\"de88d232d54d1a37961ac6ce722be6ae8dbdef65fb5b0ae958247dc69c21f81b\",\"source\":{\"branchId\":\"main\",\"end\":1,\"firstId\":\"m1\",\"lastId\":\"m1\",\"profileId\":\"demo\",\"sessionId\":\"one\",\"start\":1},\"store\":\"3c77bd8c35c9473e9c2c7e3b8ccb300c\",\"targets\":[\"communication\",\"lessons\"],\"version\":1}",
+   ".essence-state/event-0000000000000002.json": "{\"checksum\":\"927e0f25e793cc4dd25f9ba1801c3a9dd5d054209f34e473cae7a5bb08f6181e\",\"file\":\"event-0000000000000002.json\",\"files\":{\"portrait\":[\"d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd\",\"f608bc73ba8c155a56ac469b4ebb832a841046d062252d40465718321eb313fd\"]},\"images\":{\"portrait\":[[64512,3150158,1798424108244896105,336,33152,1001,1001,\"d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"],[64512,3150169,1798424108448373401,374,33152,1001,1001,\"f608bc73ba8c155a56ac469b4ebb832a841046d062252d40465718321eb313fd\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"]]},\"kind\":\"approve\",\"proposalId\":\"ec685f15645640daa89302877603265c\",\"store\":\"3c77bd8c35c9473e9c2c7e3b8ccb300c\",\"transactionId\":\"7469441ef0934e76b7c98dcce0d88ca4\",\"version\":1}",
+   ".essence-state/held-7469441ef0934e76b7c98dcce0d88ca4-portrait": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/seal-event-0000000000000001.json": "7cb862f5760639fefc3cad5714c6a11b635a6d19e8bf9adecd7449bace0d81ce",
+   ".essence-state/seal-event-0000000000000002.json": "927e0f25e793cc4dd25f9ba1801c3a9dd5d054209f34e473cae7a5bb08f6181e",
+   ".essence-store.json": "{\"format\":1,\"scope\":\"personal\",\"storeId\":\"3c77bd8c35c9473e9c2c7e3b8ccb300c\"}\n",
+   "portrait.md": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n- The person prefers short summaries.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n"
+  },
+  "fact": {
+   ".essence-state/blob-829dede7aaceff1dce3c596db5eb7b98331d9ce92ce5cce3c0a93456ce6aa913": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n- The orchard app ships on Friday.\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/blob-d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/event-0000000000000001.json": "{\"checksum\":\"c8d807e1cec8d37990f71ebc60296b165bd0e388eaade86ae146de0e673587f7\",\"edits\":[{\"append\":\"The orchard app ships on Friday.\",\"baseHash\":\"1f49ba07e81a1820372846e3358d12c7a4e32095667f2cfb3d9e7737576fe38a\",\"documentId\":\"portrait\",\"reason\":\"Confirmed change: verbatim user statement\",\"sectionId\":\"active-context\"}],\"file\":\"event-0000000000000001.json\",\"files\":{},\"images\":{},\"kind\":\"record\",\"model\":{\"id\":\"example\",\"provider\":\"fixture\"},\"outputHash\":\"93015b63cd964e707f06bd29f3fe5beaa3e47755fd8376ff3c42d25c580cca9f\",\"proposalId\":\"9bb730ffdb5c4c32a5a83073ca09ef30\",\"requestHash\":\"020cdbf8ccf7f64a46a1927b4ed5efbe\",\"schemaVersion\":2,\"skipped\":[],\"snapshotId\":\"020cdbf8ccf7f64a46a1927b4ed5efbe4afe37ee46d98a1a9df224f06e2df0a7\",\"source\":{\"branchId\":\"main\",\"end\":1,\"firstId\":\"m1\",\"lastId\":\"m1\",\"profileId\":\"demo\",\"sessionId\":\"one\",\"start\":1},\"store\":\"f27701009c254b1f84ec34a8a540a303\",\"suggestions\":[],\"targets\":[[\"portrait\",\"active-context\"]],\"version\":1,\"warnings\":[]}",
+   ".essence-state/event-0000000000000002.json": "{\"checksum\":\"b818d53c95fa5d9884e9359809157d59c7965510b019fa70b12131ff6d18618d\",\"file\":\"event-0000000000000002.json\",\"files\":{\"portrait\":[\"d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd\",\"829dede7aaceff1dce3c596db5eb7b98331d9ce92ce5cce3c0a93456ce6aa913\"]},\"images\":{\"portrait\":[[64512,3150174,1798424108531579829,336,33152,1001,1001,\"d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"],[64512,3150184,1798424108724059036,370,33152,1001,1001,\"829dede7aaceff1dce3c596db5eb7b98331d9ce92ce5cce3c0a93456ce6aa913\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"]]},\"kind\":\"approve\",\"proposalId\":\"9bb730ffdb5c4c32a5a83073ca09ef30\",\"store\":\"f27701009c254b1f84ec34a8a540a303\",\"transactionId\":\"a8830edaef324b57abf5d544fe6d7ac6\",\"version\":1}",
+   ".essence-state/held-a8830edaef324b57abf5d544fe6d7ac6-portrait": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/seal-event-0000000000000001.json": "c8d807e1cec8d37990f71ebc60296b165bd0e388eaade86ae146de0e673587f7",
+   ".essence-state/seal-event-0000000000000002.json": "b818d53c95fa5d9884e9359809157d59c7965510b019fa70b12131ff6d18618d",
+   ".essence-store.json": "{\"format\":1,\"scope\":\"personal\",\"storeId\":\"f27701009c254b1f84ec34a8a540a303\"}\n",
+   "portrait.md": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n- The orchard app ships on Friday.\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n"
+  },
+  "landscape": {
+   ".essence-state/blob-3c7bb1c0bed848d74785e5f6b1e927b91b284c79189a8cf4ac7ba3a4eaae05e4": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n- Pastry: `landscapes/pastry.md`. Triggers: pastry, dough.\n",
+   ".essence-state/blob-5b7c6e09b430949dc89d576620d132bdf6a2d7d1b3b7de9577369f085bd22696": "# Pastry\n\nLast updated: 2026-12-26\nTriggers: pastry, dough\n\n## Now\n\n- Dough rests one hour.\n",
+   ".essence-state/blob-d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/event-0000000000000001.json": "{\"checksum\":\"5689db862055588960e8a4c34d4b0c9045eac6628144537ec86780103c3b1df6\",\"edits\":[{\"baseHash\":\"7061613e14f4ba91140deafa6cf1afe560d7884206d5aafc2e89afb68f7b1af6\",\"create\":{\"slug\":\"pastry\",\"text\":\"# Pastry\\n\\nLast updated: 2026-12-26\\nTriggers: pastry, dough\\n\\n## Now\\n\\n- Dough rests one hour.\\n\"},\"documentId\":\"landscape:new\",\"reason\":\"A new area of work.\"},{\"append\":\"- Pastry: `landscapes/pastry.md`. Triggers: pastry, dough.\",\"baseHash\":\"b4fa92e527d49ec4effcda1a6f3705c5e10b281faa3adc1303c790b68bb85804\",\"documentId\":\"portrait\",\"reason\":\"Index the new landscape.\",\"sectionId\":\"landscapes\"}],\"file\":\"event-0000000000000001.json\",\"files\":{},\"images\":{},\"kind\":\"record\",\"model\":{\"id\":\"example\",\"provider\":\"fixture\"},\"outputHash\":\"fc8d1f4814ded72f5e129f75f798d98890b42c4040661ee8cb5400c16e9836ba\",\"proposalId\":\"e30ea026a63145df87b993c64017ea3b\",\"requestHash\":\"c38cf7a9da213447816e8341adb3b65f\",\"schemaVersion\":2,\"skipped\":[],\"snapshotId\":\"c38cf7a9da213447816e8341adb3b65f5dc5922be0c144c9960415974dea6f15\",\"source\":{\"branchId\":\"main\",\"end\":1,\"firstId\":\"m1\",\"lastId\":\"m1\",\"profileId\":\"demo\",\"sessionId\":\"one\",\"start\":1},\"store\":\"1287a9a525a742f381c36cfb495f79c0\",\"suggestions\":[],\"targets\":[[\"portrait\",\"landscapes\"],[\"landscape:new\",null]],\"version\":1,\"warnings\":[]}",
+   ".essence-state/event-0000000000000002.json": "{\"checksum\":\"a515d014c536da7d658c7084b41f60cea9e393c0028310dff2a46ab34d040020\",\"file\":\"event-0000000000000002.json\",\"files\":{\"landscape:pastry\":[null,\"5b7c6e09b430949dc89d576620d132bdf6a2d7d1b3b7de9577369f085bd22696\"],\"portrait\":[\"d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd\",\"3c7bb1c0bed848d74785e5f6b1e927b91b284c79189a8cf4ac7ba3a4eaae05e4\"]},\"images\":{\"landscape:pastry\":[null,[64512,3150201,1798424109007582150,92,33152,1001,1001,\"5b7c6e09b430949dc89d576620d132bdf6a2d7d1b3b7de9577369f085bd22696\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"]],\"portrait\":[[64512,3150189,1798424108809471530,336,33152,1001,1001,\"d7c96c70dee80abbb4ac9b64d4f0de9da5ef6b8be3e657b5d584f653a98f8afd\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"],[64512,3150199,1798424109004063439,395,33152,1001,1001,\"3c7bb1c0bed848d74785e5f6b1e927b91b284c79189a8cf4ac7ba3a4eaae05e4\",\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"]]},\"kind\":\"approve\",\"proposalId\":\"e30ea026a63145df87b993c64017ea3b\",\"store\":\"1287a9a525a742f381c36cfb495f79c0\",\"transactionId\":\"c2e7cf093f0b41f0a0a96dbd1490de1d\",\"version\":1}",
+   ".essence-state/held-c2e7cf093f0b41f0a0a96dbd1490de1d-portrait": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+   ".essence-state/seal-event-0000000000000001.json": "5689db862055588960e8a4c34d4b0c9045eac6628144537ec86780103c3b1df6",
+   ".essence-state/seal-event-0000000000000002.json": "a515d014c536da7d658c7084b41f60cea9e393c0028310dff2a46ab34d040020",
+   ".essence-store.json": "{\"format\":1,\"scope\":\"personal\",\"storeId\":\"1287a9a525a742f381c36cfb495f79c0\"}\n",
+   "landscapes/pastry.md": "# Pastry\n\nLast updated: 2026-12-26\nTriggers: pastry, dough\n\n## Now\n\n- Dough rests one hour.\n",
+   "portrait.md": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n- Pastry: `landscapes/pastry.md`. Triggers: pastry, dough.\n"
+  },
+  "pending": {
+   ".essence-state/event-0000000000000001.json": "{\"checksum\":\"1b3ac40dbe57e3c5a02dc1679e362e186a9bf363a8ede1cd4c3ac66089bb269f\",\"edits\":[{\"append\":\"The person prefers short summaries.\",\"baseHash\":\"f93c3d7a3e4dbecf0ba338c661fcef5f077f537520113464340c7256ca8ac85e\",\"documentId\":\"portrait\",\"reason\":\"The person asked for shorter summaries.\",\"sectionId\":\"communication\"}],\"file\":\"event-0000000000000001.json\",\"files\":{},\"images\":{},\"kind\":\"record\",\"model\":{\"id\":\"example\",\"provider\":\"fixture\"},\"outputHash\":\"53e48bf7238cf52ac35b54146f2b34b3b4967e62ba22c1ea91bbdf9676ae8188\",\"proposalId\":\"ad5166a36d044eb99cb800f0949825c6\",\"requestHash\":\"be6d288e8011c7280830805714a0e4ed\",\"snapshotId\":\"be6d288e8011c7280830805714a0e4ed0070b62cde5db599c96b8ea67cf24561\",\"source\":{\"branchId\":\"main\",\"end\":1,\"firstId\":\"m1\",\"lastId\":\"m1\",\"profileId\":\"demo\",\"sessionId\":\"one\",\"start\":1},\"store\":\"5280439579c24a1ca88eaaa43ab4b236\",\"targets\":[\"communication\",\"lessons\"],\"version\":1}",
+   ".essence-state/event-0000000000000002.json": "{\"checksum\":\"30e1352f2336fafec7cf3630ccc243c3b57bcffa2cb46f174d656fce6000994a\",\"edits\":[{\"append\":\"Maybe the demo moves to Tuesday.\",\"baseHash\":\"7f5fc62a378e93c2f91aaee6612f28ec4de2c6210a0b36f148a96d6074e9157d\",\"documentId\":\"portrait\",\"reason\":\"Suggested ambiguous: verbatim user statement\",\"sectionId\":\"active-context\"}],\"file\":\"event-0000000000000002.json\",\"files\":{},\"images\":{},\"kind\":\"record\",\"model\":{\"id\":\"example\",\"provider\":\"fixture\"},\"outputHash\":\"9742b50fc77d47f7777c05b83c17685b541ee3029a9d69c862479b651ae5b5fa\",\"proposalId\":\"92d259f066f24eab9fe22c1045d608f2\",\"requestHash\":\"f4ecd5b6c7226f9fca671f2f79126c1c\",\"schemaVersion\":2,\"skipped\":[],\"snapshotId\":\"f4ecd5b6c7226f9fca671f2f79126c1c17eb0f62cb1a609fe119e8cbf10df95f\",\"source\":{\"branchId\":\"main\",\"end\":2,\"firstId\":\"m2\",\"lastId\":\"m2\",\"profileId\":\"demo\",\"sessionId\":\"one\",\"start\":2},\"store\":\"5280439579c24a1ca88eaaa43ab4b236\",\"suggestions\":[],\"targets\":[[\"portrait\",\"active-context\"]],\"version\":1,\"warnings\":[]}",
+   ".essence-state/seal-event-0000000000000001.json": "1b3ac40dbe57e3c5a02dc1679e362e186a9bf363a8ede1cd4c3ac66089bb269f",
+   ".essence-state/seal-event-0000000000000002.json": "30e1352f2336fafec7cf3630ccc243c3b57bcffa2cb46f174d656fce6000994a",
+   ".essence-store.json": "{\"format\":1,\"scope\":\"personal\",\"storeId\":\"5280439579c24a1ca88eaaa43ab4b236\"}\n",
+   "portrait.md": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n"
+  }
+ },
+ "results-5.0.0": [
+  [
+   "browse.read",
+   {
+    "id": "portrait"
+   },
+   {
+    "id": "portrait",
+    "text": "## Essence Portrait\n\n### 1. IDENTITY\n\nI am Juniper.\n\n### 2. COMMUNICATION\n\n- Short answers.\n\n### 3. TRUST & AUTONOMY\n\n\n### 4. ACTIVE CONTEXT\n\n\n### 5. LESSONS\n\n\n### 6. EDGES\n\n\n### 7. EPISODES\n\n\n### 8. VOICE\n\n\n### 9. DECISIONS\n\n\n### 10. CONTEXT HISTORY\n\n\n### 11. LANDSCAPES\n\n- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n",
+    "nextCursor": null
+   }
+  ],
+  [
+   "browse.read",
+   {
+    "id": "portrait",
+    "section": "2. COMMUNICATION"
+   },
+   {
+    "id": "portrait",
+    "section": "2. COMMUNICATION",
+    "sections": [
+     {
+      "line": 7,
+      "cursor": 53,
+      "text": "### 2. COMMUNICATION\n\n- Short answers.\n\n",
+      "truncated": false
+     }
+    ]
+   }
+  ],
+  [
+   "browse.search",
+   {
+    "query": "short answers"
+   },
+   {
+    "items": [
+     {
+      "id": "portrait",
+      "file": "portrait.md",
+      "line": 9,
+      "section": "2. COMMUNICATION",
+      "sectionLine": 7,
+      "quote": "- Short answers.",
+      "truncated": false
+     }
+    ],
+    "nextCursor": null,
+    "status": "matches"
+   }
+  ],
+  [
+   "browse.list",
+   {},
+   {
+    "items": [
+     {
+      "id": "portrait",
+      "kind": "portrait",
+      "title": "Essence Portrait"
+     },
+     {
+      "id": "landscape:baking",
+      "kind": "landscape",
+      "title": "Baking class",
+      "triggers": []
+     }
+    ],
+    "nextCursor": null
+   }
+  ],
+  [
+   "browse.list",
+   {
+    "kind": "landscape"
+   },
+   {
+    "items": [
+     {
+      "id": "landscape:baking",
+      "kind": "landscape",
+      "title": "Baking class",
+      "triggers": []
+     }
+    ],
+    "nextCursor": null
+   }
+  ],
+  [
+   "context.select",
+   {
+    "event": "start",
+    "listBytes": 1024,
+    "budgetBytes": 8192
+   },
+   {
+    "items": [
+     {
+      "id": "portrait",
+      "text": "### 1. IDENTITY\n\nI am Juniper.\n\n",
+      "omitted": true
+     }
+    ],
+    "omittedIds": [],
+    "landscapeList": "Your landscapes, one page per area of work:\n- landscape:baking: Baking class\n"
+   }
+  ],
+  [
+   "context.select",
+   {
+    "event": "start",
+    "budgetBytes": 20
+   },
+   {
+    "items": [
+     {
+      "id": "portrait",
+      "text": "### 1. IDENTITY\n\nI a",
+      "omitted": true
+     }
+    ],
+    "omittedIds": []
+   }
+  ],
+  [
+   "context.select",
+   {
+    "event": "input",
+    "query": "the oven"
+   },
+   {
+    "items": [],
+    "omittedIds": []
+   }
+  ]
+ ]
+}

@@ -4,13 +4,13 @@ Instructions for AI coding agents working in this repository. Humans should star
 
 ## What this project is
 
-Essence gives a Claude Code agent a memory of who it is and how to work with its person. It is Claude Code hooks and four kinds of markdown files: one portrait (eleven sections), one landscape per area of work (one short page with six parts, its details on cards in `cards/`, replaced text in `history/`), one stroke per procedure (five parts, plus a tested script, its shortcut), and one brush per ability (eight parts: a login, role, token or tool, and its permissions). A brush is loaded by its pigment (a secret) kept in a cabinet (a password-manager vault); `cabinets.md` lists the cabinets, never their contents. The files live on the owner's machine in `~/.claude/essence/`. Beside them is the studio: a few short night wake-ups with no task, where the agent has time of its own (`docs/studio.md`). The sixth part is the sketchbook: the agent's running notes, one file per month in `~/.claude/essence/sketchbook/` with `current.md` pointing at the current month (`docs/sketchbook.md`). This repository holds the hooks, the studio engine, the templates, invented examples, tests and the project website. It was called `session-essence` before. License: MIT. The fifth part is the studio (`studio/`): a few short wake-ups at night with no task, where the agent has time of its own. It is a script, not a file and not a hook.
+Essence gives a Claude Code agent a memory of who it is and how to work with its person. It is Claude Code hooks and four kinds of markdown files: one portrait (the Identity; an older one can have all eleven sections), one landscape per area of work (one short page with six parts, its details on cards in `cards/`, replaced text in `history/`), one stroke per procedure (five parts, plus a tested script, its shortcut), and one brush per ability (eight parts: a login, role, token or tool, and its permissions). A brush is loaded by its pigment (a secret) kept in a cabinet (a password-manager vault); `cabinets.md` lists the cabinets, never their contents. The files live on the owner's machine in `~/.claude/essence/`. Beside them is the studio: a few short night wake-ups with no task, where the agent has time of its own (`docs/studio.md`). The sixth part is the sketchbook: the agent's running notes, one file per month in `~/.claude/essence/sketchbook/` with `current.md` pointing at the current month (`docs/sketchbook.md`). This repository holds the hooks, the studio engine, the templates, invented examples, tests and the project website. It was called `session-essence` before. License: MIT. The fifth part is the studio (`studio/`): a few short wake-ups at night with no task, where the agent has time of its own. It is a script, not a file and not a hook.
 
 ## Layout
 
 - `hooks/session-start-verify.sh`: SessionStart hook. Prints section 1, tells the agent to read the whole portrait.
 - `hooks/essence-reduce.py`: cuts the unread part of a transcript down to a plain-text slice. Lines are marked PERSON and AGENT.
-- `hooks/essence-synthesize.sh`: PreCompact and SessionEnd hook. Lock, reduce, save copies, one `claude -p` run with Read and Edit only, supervisor checks and rollback. The synthesis prompt is inside this file.
+- `hooks/essence-synthesize.sh`: PreCompact and SessionEnd hook. Lock, reduce, save copies, one `claude -p` run with Read and Edit only that updates landscapes, supervisor checks and rollback. A run that changes the portrait is rejected. The synthesis prompt is inside this file.
 - `hooks/essence-nudge.py`: UserPromptSubmit hook. Reminds the agent to update landscapes when the transcript has grown long since the last compaction.
 - `hooks/essence-now.sh`: UserPromptSubmit hook. Prints the current time (`ESSENCE_TZ`, plus UTC) so the agent never estimates it, and how long since the last message and since the session began (a small per-session state file under `${XDG_STATE_HOME:-~/.local/state}/essence-now/`).
 - `hooks/essence-check.py`: Stop hook. Reads the finished reply and blocks the turn when it breaks a rule from the private file `~/.claude/essence/checks.json`. The script holds no rules.
@@ -30,7 +30,9 @@ Essence gives a Claude Code agent a memory of who it is and how to work with its
 - `docs/studio.md`: what the studio is, its safety shape, every config key, the commands, install and undo.
 - `templates/studio-config.json`: every studio key with its default. `examples/studio-config-example.json`: filled in for an invented town. `examples/studio-journal-example.md`: three invented journal entries.
 - `tests/test_studio_engine.py`, `tests/test_studio_senses.py`, `tests/fake_claude_stream.py`, `tests/fixtures/studio/`: offline studio tests with a fake `claude` that speaks stream-json. `tests/test_studio_public.py`: the studio files hold nothing personal.
-- `templates/portrait.md`, `templates/landscape.md`, `templates/stroke.md`, `templates/brush.md`, `templates/cabinet.md`: empty skeletons.
+- `templates/portrait.md`: the starter Identity every new store begins with. The line `**The user's name:** not known yet` keeps its exact form: `portrait.setName` looks for it.
+- `tests/fixtures/portrait-eleven.md`, `tests/fixtures/old-stores.json`: an older portrait, and stores written by the released engines 4.0.0 and 5.0.0. Do not regenerate them with newer code.
+- `templates/landscape.md`, `templates/stroke.md`, `templates/brush.md`, `templates/cabinet.md`: empty skeletons.
 - `examples/settings-hooks.json`: the hooks block for `~/.claude/settings.json`.
 - `examples/brush-rules-example.json`: an invented platform rule for the brush-rules check.
 - `examples/checks-example.json`: example rules for the check. A real rules file is private and must never be committed.
@@ -76,11 +78,12 @@ cd site && npm install && npm run build     # also: npm run dev, npm run preview
 ## Traps
 
 - Hooks read their JSON from stdin. Do not switch to environment variables.
-- The section 1 check and the heading check depend on the exact form `### N. NAME`. Renaming the headings breaks both, and the session-start hook looks for `### 1. IDENTITY`.
+- A portrait has `### 1. IDENTITY` alone or all eleven headings in order, in the exact form `### N. NAME`. The engine and the session-start hook look for `### 1. IDENTITY`.
+- Learning never reads the portrait as a target and never writes to it. This holds for the engine and for `essence-synthesize.sh`. The Hermes adapter carries its own copy of an older engine and still learns into the portrait.
 - `essence-synthesize.sh` finds `essence-reduce.py` in its own folder. Install them together.
-- `essence-synthesize.sh` uses GNU `stat -c`. It does not run on macOS as it is.
+- `essence-synthesize.sh` uses GNU `stat -c` and `BASHPID`. It is not tested on macOS.
 - The session-start hook prints `~/.claude/essence/portrait.md` in its read instruction, even when `ESSENCE_DIR` is set.
-- The session-start hook still carries two notes from version 2: a drift-check notice that fires only if `.drift-check-due` exists, and a status note that reads a `last_run` field version 3 no longer writes.
+- The session-start hook still carries a note from version 2: a drift-check notice that fires only if `.drift-check-due` exists.
 - The site build output (`site/dist/`) is not committed.
 - The public history starts with one commit, "a fresh start" (version 3.6.1). Older commits, tags and commit ids quoted in old notes are not in this repository.
 - `README.md` describes the studio near the top and in its own section right after "The four kinds of files"; the sketchbook's section follows the studio's. Keep the README, `docs/studio.md` / `docs/sketchbook.md`, `docs/setup.md` and the site sections (`Studio.astro`, `Sketchbook.astro`) saying the same thing when either changes.

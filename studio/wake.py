@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import tempfile
@@ -92,7 +93,8 @@ def load_identity(cfg) -> tuple:
             ended = True
             break
         out.append(line)
-    if not inside or not ended:
+    # Without the end line, only a file with no other numbered section ends the identity: never read past it.
+    if not inside or not ended and any(re.match(r"### \d+\.", line) for line in out[1:]):
         return None, "identity markers missing"
     text = "\n".join(out).strip()
     if not text:

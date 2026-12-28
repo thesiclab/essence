@@ -9,7 +9,7 @@ There are two ways through the install. `./install.sh` does the mechanical part 
 ### What you get
 
 - A portrait at `~/.claude/essence/portrait.md`. At every session start and after every compaction, a hook prints its first section and tells your agent to read the whole file before its first reply.
-- A synthesis step. When a session compacts or ends, a script cuts the new part of the transcript down to plain text and starts one `claude -p` run. That run makes small edits to the portrait and the landscapes. A supervisor checks the result and puts the old copy back if the run broke the file.
+- A synthesis step. When a session compacts or ends, a script cuts the new part of the transcript down to plain text and starts one `claude -p` run. That run makes small edits to the landscapes. A supervisor checks the result and puts the old copies back if the run changed the portrait or added text that looks planted.
 - A time line on every prompt (`[Now: ...]`), so your agent reads the time instead of guessing it.
 - A nudge when a conversation grows long: a reminder to write down what it learned before the context is compacted.
 - A check on every finished reply. If the reply breaks a rule in `~/.claude/essence/checks.json`, the turn is blocked once and your agent is told the rule.
@@ -19,17 +19,17 @@ There are two ways through the install. `./install.sh` does the mechanical part 
 
 ### What it costs
 
-- **Tokens at every session start.** Your agent reads the whole portrait into its context at every start and after every compaction. The template is 4373 bytes. A portrait grows over months, up to the hard cap of 160000 bytes (`ESSENCE_PORTRAIT_MAX`). A rough rule for English text is 4 bytes per token, so that is about 1,100 tokens for the template and about 40,000 tokens at the cap. This is an estimate. It was not measured.
+- **Tokens at every session start.** Your agent reads the whole portrait into its context at every start and after every compaction. The template is 635 bytes. A rough rule for English text is 4 bytes per token, so that is about 160 tokens. This is an estimate. It was not measured.
 - **Tokens on every prompt.** The time line is about 25 tokens. The nudge adds about 100 tokens, and only when a conversation has grown past 6 MB, then every 3 MB.
-- **A model run at every compaction and every session end.** The synthesis runs `claude -p` with the model `opus` (setting `ESSENCE_MODEL`). It runs only when the new part of the transcript holds at least 3 messages from you (`ESSENCE_MIN_MESSAGES`). Its input is bounded by the code: the transcript slice is at most 600000 bytes, the portrait at most 160000 bytes, and each landscape it opens at most 30000 bytes. It uses several turns with Read and Edit, so it reads some of that more than once. Its token use and its price were not measured. It is billed to the account your `claude` command logs in with.
+- **A model run at every compaction and every session end.** The synthesis runs `claude -p` with the model `opus` (setting `ESSENCE_MODEL`). It runs only when the new part of the transcript holds at least 3 messages from you (`ESSENCE_MIN_MESSAGES`). Its input is bounded by the code: the transcript slice is at most 600000 bytes, and each landscape it opens at most 30000 bytes. It uses several turns with Read and Edit, so it reads some of that more than once. Its token use and its price were not measured. It is billed to the account your `claude` command logs in with.
 - **No model for the checks.** The Stop check, the nudge, the time line and the brush-rules check are local scripts. They use no model and no network.
-- **Disk.** Each synthesis that changes the portrait keeps two copies of it in `~/.claude/essence/portraits/`. Nothing deletes them. At the cap, that is up to 320 KB per run.
+- **Disk.** A synthesis keeps no copies after a run that passed. A rejected run that changed the portrait leaves that version in `~/.claude/essence/portraits/`. Nothing deletes it.
 
 ### Limits
 
 - The hooks in this guide read Claude Code's transcript format and work only with Claude Code. [Essence in Trailcam](https://github.com/thesiclab/trailcam/blob/main/docs/trailcam/essence.md) uses a separate companion, not these hooks.
-- It is tested on Linux. On macOS, the synthesis does not run as it is: it uses GNU `stat -c`, which macOS does not have. The other hooks use only bash, Python, `awk` and `date` options that macOS also has, but that was read from the code, not tested.
-- The install gives your agent an empty portrait. The character in a mature portrait comes from months of corrections, one at a time. No install can supply that.
+- It is tested on Linux. On macOS, do not rely on the synthesis: it uses GNU `stat -c` and a newer bash than macOS ships. The other hooks use only bash, Python, `awk` and `date` options that macOS also has, but that was read from the code, not tested.
+- The install gives your agent a starter Identity. Change it until it fits you. The synthesis never does that for you.
 
 ## Before you start
 
@@ -74,7 +74,7 @@ Then run it:
 ./install.sh --tz Europe/Berlin --person Alex --agent Robin
 ```
 
-You should see a short beta notice, then `done:` lines, one per action, among them `started the sketchbook`, and at the end `Next: write section 1 of ~/.claude/essence/portrait.md`. A second run prints `same:` and `kept:` lines and changes nothing. To undo it, run `./install.sh --uninstall` (see Uninstall).
+You should see a short beta notice, then `done:` lines, one per action, among them `started the sketchbook`, and at the end `Next: read the Identity in ~/.claude/essence/portrait.md`. A second run prints `same:` and `kept:` lines and changes nothing. To undo it, run `./install.sh --uninstall` (see Uninstall).
 
 **One question before you run it for real: what may the sketchbook hold?** The sketchbook is your agent's running notes. It never holds a secret. Besides work, it can hold what you bring up about the rest of your life (health, money, family), or stay with work only. Pick one:
 
@@ -166,24 +166,24 @@ Undo: `rm -r ~/.claude/essence/sketchbook ~/.claude/scripts/note ~/.claude/scrip
 
 #### 4. Start the portrait from the template
 
-This copies the empty portrait, with its eleven `### N.` headings. The first command copies only if no portrait exists yet, so it never overwrites one.
+This copies the starter Identity. The first command copies only if no portrait exists yet, so it never overwrites one.
 
 ```bash
 [ -e ~/.claude/essence/portrait.md ] || cp templates/portrait.md ~/.claude/essence/portrait.md
 chmod 600 ~/.claude/essence/portrait.md
 ```
 
-You should see `11`, the number of section headings:
+You should see `1`, the number of section headings:
 
 ```bash
 grep -c '^### ' ~/.claude/essence/portrait.md
 ```
 
-Keep the headings exactly as they are. The session-start hook looks for `### 1. IDENTITY`, and the synthesis rejects any run that leaves a heading missing, repeated or out of order.
+Keep the heading exactly as it is. The session-start hook looks for `### 1. IDENTITY`. An older portrait with all eleven sections keeps working as it is.
 
 Undo, only before you have written into it: `rm ~/.claude/essence/portrait.md`.
 
-#### 5. Write section 1, the identity
+#### 5. Make the Identity your own
 
 Section 1 is who your agent is, in the first person. The session-start hook prints it at every start, and the synthesis never edits it. Open the portrait in your editor:
 
@@ -191,17 +191,19 @@ Section 1 is who your agent is, in the first person. The session-start hook prin
 "${EDITOR:-nano}" ~/.claude/essence/portrait.md
 ```
 
-Under `### 1. IDENTITY`, write three to six short lines. For example:
+The starter works as it is. To change it, keep the heading and the name line, and write a few short lines. For example:
 
 ```
 ### 1. IDENTITY
 
-- I am Robin, the coding agent of Alex.
-- I work in Alex's repositories and say plainly when I do not know something.
+**The user's name:** Alex
+
+- I am Robin, the user's coding agent.
+- I work in the user's repositories and say plainly when I do not know something.
 - I ask before I change anything outside the task.
 ```
 
-You can also leave it empty now and write it with your agent in the first session. `examples/portrait-example.md` shows a whole portrait filled in for an invented agent.
+You can also change it with your agent in the first session. `examples/portrait-example.md` shows one for an invented agent.
 
 You should see your lines:
 
@@ -209,7 +211,7 @@ You should see your lines:
 sed -n '/^### 1\. /,/^### 2\. /p' ~/.claude/essence/portrait.md
 ```
 
-Undo: delete the lines in your editor.
+Undo: copy the text back from `templates/portrait.md`.
 
 #### 6. Copy the rules for the Stop check
 
@@ -400,7 +402,7 @@ Now run the session-start hook by hand. It is the same command Claude Code runs:
 echo '{"source":"startup"}' | bash ~/.claude/scripts/session-start-verify.sh
 ```
 
-You should see `## Essence Portrait`, your section 1, and a block that starts with `READ YOUR ENTIRE PORTRAIT NOW` and gives Read ranges such as `offset=1 limit=101`, then the list of your landscapes once you have any, then a `Sketchbook` block that names the parts of it to read and the scope.
+You should see `## Essence Portrait`, your section 1, and a block that starts with `READ YOUR ENTIRE PORTRAIT NOW` and gives Read ranges such as `offset=1 limit=9`, then the list of your landscapes once you have any, then a `Sketchbook` block that names the parts of it to read and the scope.
 
 #### 9. Optional: keep a local history
 
@@ -463,10 +465,10 @@ What it does, in order:
 
 1. It takes a lock, so only one synthesis runs at a time.
 2. It cuts the part of the transcript that no earlier run has read down to a plain-text slice.
-3. It saves a copy of the portrait in `~/.claude/essence/portraits/<time>-before.md`, and copies of the landscapes, strokes and brushes.
+3. It saves copies of the portrait, the landscapes, the strokes and the brushes until the run is checked. Without a landscape there is nothing to update, and the run stops.
 4. It starts one `claude -p` run with only the Read and Edit tools, in `~/.claude/essence`, without your other hooks.
-5. It checks the result. It puts the saved copies back if a `### N.` heading is missing, repeated or out of order, if the portrait shrank by more than 20 percent, if it grew past `ESSENCE_PORTRAIT_MAX`, if section 1 changed, or if an added line looks planted (an instruction, a secret, an unknown web address, hidden characters).
-6. If the run passed and changed the portrait, it saves `<time>-after.md`.
+5. It checks the result. It puts the saved copies back if the portrait changed, or if an added line looks planted (an instruction, a secret, an unknown web address, hidden characters).
+6. If the portrait changed, it keeps that version as `~/.claude/essence/portraits/<time>-rejected.md`, in case you edited the file during the run.
 
 ### Run it once by hand
 
@@ -494,14 +496,14 @@ You should see, on the error stream:
 Essence: DRY RUN on a copy in /tmp/essence-dry.XXXXXX (the real portrait is not touched)
 Essence v3: run <time>, transcript <session>.jsonl bytes 0..<size>, {"end": ..., "person": 5, ...}, model opus, DRY RUN
 <the model's summary: one line per edit, or "routine, no edits">
-Essence: portrait changed; copies <time>-before.md and <time>-after.md
+Essence: landscape changed: <name>.md
 Essence: finished <time> (agent exit 0, verdict: ok)
 ```
 
-The copy stays in `/tmp/essence-dry.XXXXXX`. Compare it with the real file, then remove it:
+The copy stays in `/tmp/essence-dry.XXXXXX`. Compare the landscapes, then remove it:
 
 ```bash
-diff ~/.claude/essence/portrait.md /tmp/essence-dry.XXXXXX/portrait.md
+diff -r ~/.claude/essence/landscapes /tmp/essence-dry.XXXXXX/landscapes
 rm -r /tmp/essence-dry.XXXXXX
 ```
 
@@ -519,41 +521,29 @@ The real run is not free. See What it costs.
 
 ### What changes
 
-After a run that changed the portrait:
+After a run:
 
-- `portrait.md` has a few edited or added lines. Most runs add zero to three lines across sections 2, 3, 5 and 6.
-- `portraits/<time>-before.md` and `portraits/<time>-after.md` are the copies from before and after.
+- Landscapes whose subject came up in the slice may have a few edited or added lines. The portrait never changes.
 - `synthesis-status.json` says how the run ended.
 - `synth-state.json` records how far each transcript was read.
 - `last-synthesis.log` is the log of the last run.
-- Landscapes whose subject came up in the slice may have changed.
-
-After a run that changed nothing, the `before` copy is removed, and the log says `portrait not changed`.
 
 ### See what it did
 
 ```bash
 cat ~/.claude/essence/last-synthesis.log
 jq . ~/.claude/essence/synthesis-status.json
-ls -t ~/.claude/essence/portraits/ | head -2
-diff ~/.claude/essence/portraits/<time>-before.md ~/.claude/essence/portrait.md
 ```
 
-`verdict` is `ok` for a run that passed. Any other verdict names the reason it was rolled back, such as `bad headings (1 2 3 4 5 6 8 9 10 11 )` or `section 1 was changed`. If you set up the local history in step 9, `git -C ~/.claude/essence log --stat` shows each run as a commit.
+`verdict` is `ok` for a run that passed. Any other verdict names the reason it was rolled back, such as `the portrait was changed`. If you set up the local history in step 9, `git -C ~/.claude/essence log --stat` shows each run as a commit.
 
-### Roll back to the previous copy
+### Undo a run that passed
 
-Put the `before` copy back:
-
-```bash
-cp ~/.claude/essence/portraits/<time>-before.md ~/.claude/essence/portrait.md
-```
-
-With the local history, you can instead restore the file from the commit before the run. Git writes the file with your default mode, so set it back to 600:
+You need the local history from step 9. Restore the landscapes from the commit before the run. Git writes files with your default mode, so set them back to 600:
 
 ```bash
-git -C ~/.claude/essence checkout HEAD~1 -- portrait.md
-chmod 600 ~/.claude/essence/portrait.md
+git -C ~/.claude/essence checkout HEAD~1 -- landscapes
+chmod 600 ~/.claude/essence/landscapes/*.md
 ```
 
 ## Growing it
@@ -570,10 +560,10 @@ Copy the template. Use a short name for the area:
 cp templates/landscape.md ~/.claude/essence/landscapes/billing-service.md
 ```
 
-Fill in the six parts. Then list it in section 11 of the portrait, under `**The landscapes**`, with the words that should make your agent read it:
+Fill in the six parts. The `Triggers:` line near the top holds the words that should make your agent read it:
 
 ```
-- **billing-service** (landscapes/billing-service.md). Triggers: billing, invoice, payments. Last updated: 2027-01-20.
+Triggers: billing, invoice, payments
 ```
 
 You should see your landscape when you run `ls ~/.claude/essence/landscapes/`. To test it, start a new session and ask ten questions about the area. Your agent should answer from the landscape alone.
@@ -586,7 +576,7 @@ A stroke is one procedure: when to do it, the steps, the undo and the traps. The
 cp templates/stroke.md ~/.claude/essence/strokes/deploy-staging.md
 ```
 
-Fill in the parts. Write `none yet` under Shortcut until a tested script exists. Add a `- Stroke: deploy-staging (strokes/deploy-staging.md). Shortcut: none yet.` line to its landscape, and a line under `**Strokes**` in section 11. `examples/stroke-example.md` shows one filled in.
+Fill in the parts. Write `none yet` under Shortcut until a tested script exists. Add a `- Stroke: deploy-staging (strokes/deploy-staging.md). Shortcut: none yet.` line to its landscape. `examples/stroke-example.md` shows one filled in.
 
 ### Add a brush
 
@@ -734,7 +724,7 @@ Fix: copy the scripts again (install step 2, or run `./install.sh`). If `/hooks`
 
 ### The portrait is too large for one read
 
-Symptom: the session start shows `PORTRAIT NEAR ITS CAP`, or the agent says the file is too large to read, or it reads only part of it.
+Symptom: the session start shows `THE PORTRAIT IS LONG`, or the agent says the file is too large to read, or it reads only part of it.
 
 Check:
 
@@ -745,11 +735,11 @@ echo '{"source":"startup"}' | bash ~/.claude/scripts/session-start-verify.sh | g
 
 The hook splits the portrait into ranges of about 55 KB each, because one Read call is capped. A portrait of 161 KB gives three ranges, such as `offset=1 limit=739; offset=740 limit=700; offset=1440 limit=666`. The agent must make every one of those calls.
 
-Fix: if the agent read only one range, tell it to read all of them. The warning starts at 90 percent of `ESSENCE_PORTRAIT_MAX` (144000 bytes). Trim before you reach the cap: remove duplicate lines, and move stale lines from section 4 to section 10. At the cap, the synthesis refuses every run that makes the portrait bigger. Keep one fact per line. A very long single line can still be too large for one read.
+Fix: if the agent read only one range, tell it to read all of them. The warning starts at 90 percent of `ESSENCE_PORTRAIT_MAX` (144000 bytes). Shorten it by hand: remove duplicate lines, and move facts about one area of work to its landscape. Keep one fact per line. A very long single line can still be too large for one read.
 
-### The synthesis leaves the portrait unchanged
+### The synthesis changes nothing
 
-Symptom: the portrait does not change after a session, or the session start says `Last synthesis (unknown) did not change the portrait`. The word `unknown` there is expected: the note reads a field that the current version no longer writes.
+Symptom: no landscape changes after a session. The portrait never changes, that is expected.
 
 Check the log and the status:
 
@@ -765,9 +755,10 @@ Then match what you see:
 | `only N new messages from ... skipping (need 3)` | Fewer than 3 new messages from you since the last run.             | Nothing to fix. The next long session triggers a run. Lower `ESSENCE_MIN_MESSAGES` to change the threshold. |
 | `claude: command not found` and `agent exit 127` | The hook could not find the `claude` command on its PATH.          | Make sure `command -v claude` works in the shell you start Claude Code from.                                |
 | `agent exit` other than 0                        | The model run failed, for example a login or quota error.          | Run `claude -p "say ok"` by hand to see the error.                                                          |
-| `RUN REJECTED (...)`                             | The supervisor rolled the run back. The reason is in the brackets. | Nothing was lost. Read the reason. If it was `section 1 was changed`, nothing needs fixing.                 |
+| `RUN REJECTED (...)`                             | The supervisor rolled the run back. The reason is in the brackets. | Nothing was lost. Read the reason. If it was `the portrait was changed` and you edited it during the run, put your version back from `portraits/<time>-rejected.md`.                 |
 | `a synthesis is already running, skipping.`      | Another run holds the lock.                                        | Wait for it. A lock whose process has ended is removed by the next run.                                     |
-| `portrait not changed` and `agent exit 0`        | The model found nothing that should change the next session.       | Nothing to fix. A routine session makes no edits.                                                           |
+| `verdict: ok` and no `landscape changed` line    | The model found nothing that should change the next session.       | Nothing to fix. A routine session makes no edits.                                                           |
+| `no landscape in ... to update, skipping`        | There is no landscape yet.                                         | Add one (see Growing it).                                                                                   |
 | `no transcript to read`                          | The hook got no transcript path.                                   | Run it by hand with `--transcript` (see Your first synthesis).                                              |
 
 A run that stopped in the middle can leave files in `~/.claude/essence/run/` and a lock file, `~/.claude/essence/.synthesis-running`. The files in `run/` hold parts of your conversation. This command removes both, but only when the process named in the lock has ended. Otherwise it prints `a synthesis is running; wait for it`:
@@ -801,7 +792,7 @@ cp ~/.claude/settings.json.bak-essence ~/.claude/settings.json
 Symptom and fix, per tool:
 
 - **jq missing.** `./install.sh` stops with `missing: jq`. The manual merge in step 7 prints `jq: command not found`. The hooks still run, but without jq the session start skips its status notes. Install jq.
-- **GNU stat missing** (macOS). The synthesis prints `stat: illegal option -- c` and stops before the model run, right after it saved the `before` copy. The portrait does not change. The slice stays in `run/`: remove it with the cleanup command above. Essence's synthesis does not run on macOS as it is.
+- **macOS.** The synthesis is not tested there. It checks the size of a changed landscape with GNU `stat -c`, which macOS does not have, and it needs a newer bash than macOS ships.
 - **python3 missing.** Every Python hook fails with `python3: command not found` (exit code 127), and the synthesis cannot cut the transcript. The hook log from Your first session shows the error. Install Python 3.
 - **claude missing from the hook's PATH.** See the synthesis table above.
 

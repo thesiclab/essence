@@ -576,6 +576,11 @@ class TestWake(Base):
         self.assertEqual((o.reason, o.exit_code, called), ("no-identity", 1, []))
         cfg = self.cfg({"identity": {"end": "### 9. "}})
         self.assertEqual(wake.load_identity(cfg)[0], None)
+        alone = os.path.join(self.tmp, "alone.md")
+        with open(alone, "w") as f:
+            f.write("## Essence Portrait\n\n### 1. IDENTITY\n\nThe agent is patient.\n")
+        self.assertEqual(wake.load_identity(self.cfg({"identity": {"path": alone}})),
+                         ("### 1. IDENTITY\n\nThe agent is patient.", ""))
         cfg = self.cfg({"identity": {"max_chars": 10}})
         self.assertEqual(wake.load_identity(cfg)[0], None)
 

@@ -8,11 +8,6 @@ from pathlib import Path
 import test_native_proposals as protocol
 
 TODAY = datetime.date.today().isoformat()
-PORTRAIT_LINES = {
-    '### 2. COMMUNICATION\n': '- The person likes short answers in plain words.\n',
-    '### 4. ACTIVE CONTEXT\n': '- The bakery order runs every Friday morning.\n- The bakery order runs every Friday morning.\n',
-    '### 11. LANDSCAPES\n': '- Baking class (`landscapes/baking.md`). Triggers: bake, oven.\n',
-}
 BAKING = (f'# Baking class\n\nLast updated: {TODAY}\nTriggers: bake, oven\n\n## Now\n\n'
           '- The oven runs hot by ten degrees (2026-01-02, checked).\n'
           '- Docs live at https://docs.example.org/oven.\n')
@@ -29,10 +24,8 @@ class Learning(unittest.TestCase):
         self.root = Path(tmp.name).resolve() / 'store'
         self.ok('store.create', scope='personal')
         self.doc = self.root / 'portrait.md'
-        text = self.doc.read_text()
-        for head, lines in PORTRAIT_LINES.items():
-            text = text.replace(head, head + lines)
-        self.doc.write_text(text)
+        self.portrait = self.doc.read_bytes()
+        self.addCleanup(lambda: self.assertEqual(self.doc.read_bytes(), self.portrait))  # Learning never touches it.
         (self.root / 'landscapes').mkdir(mode=0o700, exist_ok=True)
         self.baking = self.root / 'landscapes' / 'baking.md'
         self.baking.write_text(BAKING)
@@ -59,10 +52,7 @@ class Learning(unittest.TestCase):
         source = dict(profileId='demo', sessionId='one', branchId='main', start=self.start, end=self.start,
                       firstId=f'm{self.start}', lastId=f'm{self.start}')
         model = dict(provider='fixture', id='example')
-        targets = targets or [dict(documentId='portrait', sectionId='communication'),
-                              dict(documentId='portrait', sectionId='active-context'),
-                              dict(documentId='portrait', sectionId='landscapes'),
-                              dict(documentId='landscape:baking'), dict(documentId='landscape:new')]
+        targets = targets or [dict(documentId='landscape:baking'), dict(documentId='landscape:new')]
         base = dict(source=source, model=model, targets=targets, schemaVersion=2)
         prepared = self.call('proposal.prepare', messages=[dict(role='user', text='Remember the oven.')], **base)
         if not prepared['ok']:
@@ -82,57 +72,35 @@ class Learning(unittest.TestCase):
         return reply['result']
 
     @staticmethod
-    def replace(h, document, old, new, section=None):
-        edit = dict(documentId=document, baseHash=h[document, section], reason='The person corrected it.',
+    def replace(h, document, old, new):
+        return dict(documentId=document, baseHash=h[document, None], reason='The person corrected it.',
                     replace=dict(old=old, new=new))
-        if section:
-            edit['sectionId'] = section
-        return edit
 
-    def create(self, h, slug='pastry', text=None, link=True):
-        edits = [dict(documentId='landscape:new', baseHash=h['landscape:new', None], reason='A new area of work.',
-                      create=dict(slug=slug, text=text or new_landscape(slug)))]
-        if link:
-            edits.append(dict(documentId='portrait', sectionId='landscapes', baseHash=h['portrait', 'landscapes'],
-                              reason='Index the new landscape.',
-                              replace=dict(old='Triggers: bake, oven.\n',
-                                           new=f'Triggers: bake, oven.\n- Pastry (`landscapes/{slug}.md`). '
-                                               'Triggers: pastry.\n')))
-        return edits
-
-    def test_describe_advertises_grammar_2_and_grammar_1_stays_the_default(self):
-        caps = protocol.call('describe', {})['result']['capabilities']
-        self.assertEqual((caps['synthesis'], caps['landscapeCheck']), (2, 1))
-        source = dict(profileId='demo', sessionId='one', branchId='main', start=0, end=0, firstId='a', lastId='a')
-        prepared = self.ok('proposal.prepare', source=source, model=dict(provider='fixture', id='example'),
-                           messages=[dict(role='user', text='Hi.')])
-        self.assertIn('schemaVersion: 1', prepared['system'])
-        self.assertIn('excerpt', json.loads(prepared['prompt'])['targets'][0])
+    def create(self, h, slug='pastry', text=None):
+        return [dict(documentId='landscape:new', baseHash=h['landscape:new', None], reason='A new area of work.',
+                     create=dict(slug=slug, text=text or new_landscape(slug)))]
 
     def test_prompt_carries_whole_targets_and_existing_names(self):
         self.submit(lambda h: [], op='proposal.validate')
-        targets = {t['documentId'] + ':' + t.get('sectionId', ''): t for t in self.prompt['targets']}
-        self.assertEqual(targets['landscape:baking:']['text'], BAKING)
-        self.assertEqual(targets['landscape:new:']['existing'], ['baking'])
-        self.assertIn('plain words', targets['portrait:communication']['text'])
+        targets = {t['documentId']: t for t in self.prompt['targets']}
+        self.assertEqual(targets['landscape:baking']['text'], BAKING)
+        self.assertEqual(targets['landscape:new']['existing'], ['baking'])
+        self.assertEqual(set(targets), {'landscape:baking', 'landscape:new'})
+        self.assertNotIn(self.portrait.decode().split('\n\n')[-1].strip()[:60], json.dumps(self.prompt))
 
-    def test_replace_in_portrait_section_and_landscape_and_undo_restores_both(self):
-        before_portrait, before = self.doc.read_bytes(), self.baking.read_bytes()
+    def test_replace_and_append_in_a_landscape_and_undo_restores_it(self):
+        before = self.baking.read_bytes()
         self.apply(lambda h: [
-            self.replace(h, 'portrait', 'short answers in plain words', 'short answers with one example',
-                         'communication'),
             self.replace(h, 'landscape:baking', 'runs hot by ten degrees', 'runs hot by five degrees'),
             dict(documentId='landscape:baking', baseHash=h['landscape:baking', None], reason='A new fact.',
                  append='- The timer is in `drawer 2` (record).')])
-        text = self.doc.read_text()
-        self.assertIn('short answers with one example', text)
         self.assertIn('runs hot by five degrees', self.baking.read_text())
         self.assertTrue(self.baking.read_text().endswith('- The timer is in `drawer 2` (record).\n'))
         tx = self.ok('history.list', profileId='demo')['items'][0]['transactionId']
         preview = self.ok('history.previewUndo', transactionId=tx)['changes']
-        self.assertEqual(preview[1]['before'], 'runs hot by five degrees')
+        self.assertEqual(preview[0]['before'], 'runs hot by five degrees')
         self.ok('history.undo', transactionId=tx)
-        self.assertEqual((self.doc.read_bytes(), self.baking.read_bytes()), (before_portrait, before))
+        self.assertEqual(self.baking.read_bytes(), before)
 
     def check_policy_survives_save_and_undo(self):
         before, text = protocol.policy(self.baking), self.baking.read_text()
@@ -217,42 +185,26 @@ class Learning(unittest.TestCase):
         self.assertEqual(self.baking.read_text(), before + '- Added at the end.\n')
 
     def test_missing_or_repeated_old_text_skips_only_that_edit(self):
+        self.baking.write_text(BAKING + '- The oven is clean.\n' * 2)
         result = self.apply(lambda h: [
             self.replace(h, 'landscape:baking', 'this text is not there', 'x'),
-            self.replace(h, 'portrait', 'The bakery order runs', 'The order runs', 'active-context'),
+            self.replace(h, 'landscape:baking', '- The oven is clean', '- The oven is dirty'),
             self.replace(h, 'landscape:baking', 'runs hot by ten degrees', 'runs hot by five degrees')])
         self.assertEqual(result['skipped'], [{'index': 0, 'reason': 'old text not found'},
                                              {'index': 1, 'reason': 'old text found more than once'}])
         self.assertIn('five degrees', self.baking.read_text())
-        self.assertEqual(self.doc.read_text().count('The bakery order runs'), 2)
+        self.assertEqual(self.baking.read_text().count('- The oven is clean'), 2)
 
-    def test_old_text_outside_the_section_is_not_found(self):
-        result = self.apply(lambda h: [self.replace(h, 'portrait', 'short answers in plain words', 'x',
-                                                    'active-context')])
-        self.assertEqual(result['skipped'][0]['reason'], 'old text not found')
-
-    def test_new_landscape_with_index_line_is_created_and_undo_removes_it(self):
+    def test_new_landscape_is_created_with_the_portrait_untouched_and_undo_removes_it(self):
         self.apply(lambda h: self.create(h))
         created = self.root / 'landscapes' / 'pastry.md'
         self.assertEqual(created.read_text(), new_landscape())
-        self.assertIn('landscapes/pastry.md', self.doc.read_text())
+        self.assertEqual(self.doc.read_bytes(), self.portrait)
         listed = self.ok('browse.list', kind='landscape')['items']
         self.assertEqual({i['id']: i['triggers'] for i in listed}['landscape:pastry'], ['pastry', 'dough'])
         tx = self.ok('history.list', profileId='demo')['items'][0]['transactionId']
         self.ok('history.undo', transactionId=tx)
         self.assertFalse(created.exists())
-        self.assertNotIn('pastry', self.doc.read_text())
-
-    def test_new_landscape_linked_by_an_index_line_append(self):
-        def make(h):
-            edits = self.create(h, link=False)
-            edits.append(dict(documentId='portrait', sectionId='landscapes', baseHash=h['portrait', 'landscapes'],
-                              reason='Index the new landscape.',
-                              append='- Pastry: `landscapes/pastry.md`. Triggers: pastry, dough.'))
-            return edits
-        self.apply(make)
-        self.assertTrue(self.doc.read_text().endswith('- Pastry: `landscapes/pastry.md`. Triggers: pastry, dough.\n'))
-        self.assertTrue((self.root / 'landscapes' / 'pastry.md').exists())
 
     def test_undo_refuses_when_the_created_landscape_changed_since(self):
         self.apply(lambda h: self.create(h))
@@ -261,10 +213,6 @@ class Learning(unittest.TestCase):
         tx = self.ok('history.list', profileId='demo')['items'][0]['transactionId']
         self.assertEqual(self.call('history.undo', transactionId=tx)['error']['code'], 'conflict')
         self.assertTrue(created.exists())
-
-    def test_new_landscape_needs_its_index_line(self):
-        self.refused(self.submit(lambda h: self.create(h, link=False)), 'landscape-link')
-        self.assertFalse((self.root / 'landscapes' / 'pastry.md').exists())
 
     def test_new_landscape_shape(self):
         bad = [new_landscape().replace('## Now', '## Later'), new_landscape().replace('Triggers: pastry, dough\n', ''),
@@ -278,11 +226,6 @@ class Learning(unittest.TestCase):
         self.refused(self.submit(lambda h: self.create(h, slug='baking')), 'landscape-exists')
         reply = self.submit(lambda h: self.create(h, slug='Bad_Slug'))
         self.assertEqual(reply['error']['code'], 'invalid_request')
-
-    def test_heading_change_is_refused(self):
-        self.refused(self.submit(lambda h: [self.replace(
-            h, 'portrait', 'short answers in plain words.', 'short answers.\n\n### 3. TRUST & AUTONOMY\n',
-            'communication')]), 'portrait-headings')
 
     def test_planted_host_refused_known_host_accepted(self):
         def add(url):
@@ -338,11 +281,6 @@ class Learning(unittest.TestCase):
         self.baking.write_text(BAKING + ('- A long fact about the oven and its many moods.\n' * 4500))
         reply = self.submit(lambda h: [])
         self.assertEqual(reply['error']['code'], 'invalid_request')
-
-    def test_portrait_growth_is_capped(self):
-        self.refused(self.submit(lambda h: [self.replace(h, 'portrait', 'short answers in plain words',
-                                                         'short answers ' + 'and more words ' * 600,
-                                                         'communication')]), 'portrait-size')
 
 
 class LandscapeCheck(unittest.TestCase):

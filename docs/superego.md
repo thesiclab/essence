@@ -61,7 +61,7 @@ For a person, the smack and the memory of the smack are two things. For an agent
 hook must stay in place, because nothing else will remember.
 
 There is a second, slower half. When a hook catches the agent, the catch is in the session transcript. The
-synthesis reads the transcript and can write the lesson into the portrait. The hook stops the act today. The
+synthesis reads the transcript and can write the lesson into a landscape. The hook stops the act today. The
 written line shapes who shows up tomorrow. Neither is enough alone.
 
 ## How to add a check

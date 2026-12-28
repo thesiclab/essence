@@ -1,5 +1,5 @@
 <!--
-Essence stroke template. Copy to ~/.claude/essence/strokes/<name>.md, list it in its landscape and in portrait section 11.
+Essence stroke template. Copy to ~/.claude/essence/strokes/<name>.md, and list it in its landscape.
 A stroke is how the agent does one thing: when, the steps, the undo, the traps, and the shortcut.
 The shortcut is a tested script that does the steps. The stroke holds the judgment around it: which device, which file,
 when to ask the person. One procedure per file. The synthesis never edits a stroke.

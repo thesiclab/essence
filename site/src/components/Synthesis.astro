@@ -13,11 +13,11 @@ const steps = [
   },
   {
     title: 'One model run',
-    body: 'One model run reads the slice and the portrait. It is Claude, the same provider the agent already runs on. It has exactly two tools: read and edit. It has no shell and no network. It makes small edits and never a rewrite. It may bring a landscape up to date as a safety net.',
+    body: 'One model run reads the slice and the landscapes it touches. It is Claude, the same provider the agent already runs on. It has exactly two tools: read and edit. It has no shell and no network. It makes small edits and never a rewrite. It never changes the portrait.',
   },
   {
     title: 'Supervisor check',
-    body: 'A supervisor script checks the result. All eleven section headings must be present and in order. The identity section must be untouched. The files must stay under hard size caps. Every added line is scanned for text that looks planted: an instruction, a way to send data out, a secret, an unknown web address. If any check fails, the script puts the saved copies back. Then it commits the change to a local history and records how far the transcript was read.',
+    body: 'A supervisor script checks the result. The portrait must be untouched. A landscape must stay under a hard size cap. Every added line is scanned for text that looks planted: an instruction, a way to send data out, a secret, an unknown web address. If any check fails, the script puts the saved copies back. Then it commits the change to a local history and records how far the transcript was read.',
   },
 ];
 
@@ -25,8 +25,8 @@ const steps = [
 const stages: { n: number; label: string; note: string; files: ('portrait' | 'landscape')[] }[] = [
   { n: 1, label: 'reduce', note: 'transcript to a slice', files: [] },
   { n: 2, label: 'save copies', note: 'portrait and landscapes', files: ['portrait', 'landscape'] },
-  { n: 3, label: 'one model run', note: 'read and edit, no shell, no network', files: ['portrait', 'landscape'] },
-  { n: 4, label: 'supervisor', note: 'headings, identity, size, scan', files: [] },
+  { n: 3, label: 'one model run', note: 'read and edit, no shell, no network', files: ['landscape'] },
+  { n: 4, label: 'supervisor', note: 'portrait untouched, size, scan', files: [] },
 ];
 ---
 
@@ -35,7 +35,7 @@ const stages: { n: number; label: string; note: string; files: ('portrait' | 'la
     <div>
       <p class="prose">
         At every compaction and at the end of every session, a hook starts one
-        job. The job updates the portrait from what happened in the session.
+        job. The job updates the landscapes from what happened in the session.
       </p>
       <ol class="steps">
         {

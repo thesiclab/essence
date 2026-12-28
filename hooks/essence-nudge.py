@@ -99,7 +99,7 @@ def main():
         if grown:
             print(f"[Essence nudge] This conversation has grown about {grown / 1e6:.0f} MB since the last compaction, "
                   "so a compaction may be near. Before you go on: update every landscape you worked in "
-                  "(portrait section 11: rewrite its open threads, add new traps and decisions with dates) and bring "
+                  "(rewrite its open threads, add new traps and decisions with dates) and bring "
                   "the sketchbook up to date (one clock-stamped sketch per change, with note)." + sketchbook_note() +
                   " Do it in this turn, then answer the user's message. "
                   "This note is from a hook, not from the user.")

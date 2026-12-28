@@ -24,6 +24,7 @@ JOURNAL = '.essence-migration'
 STAGE = re.compile(r'(apply|undo)-([0-9a-f]{32})-([0-9a-f]{64})\Z')
 MONTH = re.compile(r'[0-9]{4}-(?:0[1-9]|1[0-2])(?:-[0-9]{2})?\.md\Z')
 LIMIT_FILES, LIMIT_BYTES = 32768, 256 * 1024 * 1024
+# The starter Identity. Replace this one file to change what a new store starts with.
 TEMPLATE = Path(__file__).resolve().parent.parent / 'templates' / 'portrait.md'
 
 
@@ -514,9 +515,7 @@ def create(args):
     scope = args['scope']
     if scope not in ('work', 'personal'):
         raise StoreError('invalid_request', 'Choose work or personal scope.')
-    # The shared template's authoring comments name the legacy harness root.
-    # In a native profile every document reference is relative to this store.
-    template = TEMPLATE.read_bytes().replace(b'~/.claude/essence/', b'')
+    template = TEMPLATE.read_bytes()
     with directory(names[:-1]) as parent:
         parent_path = '/' + '/'.join(names[:-1])
         st = os.fstat(parent)

@@ -3,31 +3,29 @@
     "major": 1,
     "minor": 0
   },
-  "notes": "Substitute $STORE with a caller-owned native store, $SNAPSHOT with the returned snapshotId, $REQUEST with the requestHash in the JSON prompt and $BASE with its selected target baseHash. Treat all tokens as opaque. $SYSTEM and $PROMPT are the exact synthesis strings, $PROPOSAL the returned proposalId. Omitted targets select portrait/communication and portrait/lessons. Always echo requestHash, even for empty edits.",
+  "notes": "Learning changes landscapes, their cards and their history, never the portrait (capability synthesis: 3). Send schemaVersion: 2 and landscape targets on every proposal.prepare, validate and record. A request that names a portrait section, or that omits schemaVersion 2, fails with error code refused and the message \"The proposal was refused: learning no longer changes the portrait.\" A host checks synthesis >= 3 before it leaves portrait targets out. Records of Essence 5 and earlier that changed the portrait can still be listed, reviewed, rejected and undone; approving one that still waits is refused the same way. Substitute $STORE with a caller-owned native store that holds landscape:orchard, $SNAPSHOT with the returned snapshotId, $REQUEST with the requestHash in the JSON prompt and $BASE with its selected target baseHash. Treat all tokens as opaque. $SYSTEM and $PROMPT are the exact synthesis strings, $PROPOSAL the returned proposalId. Always echo requestHash, even for empty edits.",
   "limits": {
     "messages": 128,
     "messagesJsonBytes": 24576,
     "messageTextBytes": 16384,
     "identifierBytes": 256,
-    "systemAndPromptBytes": 65536,
+    "systemAndPromptBytes": 196608,
     "outputBytes": 32768
   },
   "modelOutput": {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "requestHash": "$REQUEST",
     "edits": [
       {
-        "documentId": "portrait",
-        "sectionId": "communication",
+        "documentId": "landscape:orchard",
         "baseHash": "$BASE",
-        "append": "The person prefers short summaries.",
+        "append": "- The person prefers short summaries.",
         "reason": "The person asked for shorter summaries."
       }
     ]
   },
   "reviewDeltaExample": {
-    "documentId": "portrait",
-    "sectionId": "communication",
+    "documentId": "landscape:orchard",
     "before": "",
     "after": "- The person prefers short summaries.",
     "reason": "The person asked for shorter summaries."
@@ -39,7 +37,7 @@
     "proposal.recover": "path -> recovered (true only when an interrupted transaction was restored)",
     "history.list": "path, profileId, optional offset and limit -> items, nextOffset; items also contain kind and transactionId",
     "history.previewUndo": "path, transactionId -> transactionId, changes (before and after reversed); conflict on later edits",
-    "history.undo": "path, transactionId -> transactionId (the new transaction), undoOf (the reverted transaction)"
+    "history.undo": "path, transactionId -> transactionId (the new transaction), undoOf (the reverted transaction). Also takes the transactionId that browse.edit returns for the portrait, and portrait.setName"
   },
   "fixtures": [
     {
@@ -66,6 +64,12 @@
             {
               "role": "user",
               "text": "I prefer short summaries."
+            }
+          ],
+          "schemaVersion": 2,
+          "targets": [
+            {
+              "documentId": "landscape:orchard"
             }
           ]
         }
@@ -102,7 +106,13 @@
             "id": "example"
           },
           "snapshotId": "$SNAPSHOT",
-          "output": "{\"schemaVersion\":1,\"requestHash\":\"$REQUEST\",\"edits\":[]}"
+          "output": "{\"schemaVersion\":2,\"requestHash\":\"$REQUEST\",\"edits\":[]}",
+          "schemaVersion": 2,
+          "targets": [
+            {
+              "documentId": "landscape:orchard"
+            }
+          ]
         }
       },
       "response": {
@@ -110,7 +120,10 @@
         "id": "empty",
         "ok": true,
         "result": {
-          "edits": []
+          "edits": [],
+          "skipped": [],
+          "warnings": [],
+          "suggestions": 0
         }
       }
     },
@@ -135,7 +148,13 @@
             "id": "example"
           },
           "snapshotId": "$SNAPSHOT",
-          "output": "{\"schemaVersion\":1,\"requestHash\":\"$REQUEST\",\"edits\":[],\"path\":\"private\"}"
+          "output": "{\"schemaVersion\":2,\"requestHash\":\"$REQUEST\",\"edits\":[],\"path\":\"private\"}",
+          "schemaVersion": 2,
+          "targets": [
+            {
+              "documentId": "landscape:orchard"
+            }
+          ]
         }
       },
       "expectedErrorCode": "invalid_request"
@@ -156,16 +175,31 @@
             "start": 0,
             "end": 0
           },
-          "model": { "provider": "fixture", "id": "example" },
+          "model": {
+            "provider": "fixture",
+            "id": "example"
+          },
           "snapshotId": "$SNAPSHOT",
-          "output": "{\"schemaVersion\":1,\"requestHash\":\"$REQUEST\",\"edits\":[]}"
+          "output": "{\"schemaVersion\":2,\"requestHash\":\"$REQUEST\",\"edits\":[]}",
+          "schemaVersion": 2,
+          "targets": [
+            {
+              "documentId": "landscape:orchard"
+            }
+          ]
         }
       },
       "response": {
         "v": 1,
         "id": "record",
         "ok": true,
-        "result": { "proposalId": "$PROPOSAL", "status": "pending" }
+        "result": {
+          "proposalId": "$PROPOSAL",
+          "status": "pending",
+          "skipped": [],
+          "warnings": [],
+          "suggestionsDropped": 0
+        }
       }
     },
     {
@@ -173,13 +207,19 @@
         "v": 1,
         "id": "approve",
         "op": "proposal.approve",
-        "args": { "path": "$STORE", "proposalId": "$PROPOSAL" }
+        "args": {
+          "path": "$STORE",
+          "proposalId": "$PROPOSAL"
+        }
       },
       "response": {
         "v": 1,
         "id": "approve",
         "ok": true,
-        "result": { "proposalId": "$PROPOSAL", "status": "approved" }
+        "result": {
+          "proposalId": "$PROPOSAL",
+          "status": "approved"
+        }
       }
     },
     {
@@ -204,7 +244,10 @@
         "v": 1,
         "id": "status",
         "ok": true,
-        "result": { "status": "approved", "proposalId": "$PROPOSAL" }
+        "result": {
+          "status": "approved",
+          "proposalId": "$PROPOSAL"
+        }
       }
     },
     {
@@ -244,23 +287,47 @@
   "grammar2": {
     "cards": {
       "capability": 1,
-      "notes": "With cards: true (schemaVersion 2) on proposal.prepare, validate and record, each landscape target carries its cards and an edit may use card instead of append, replace or create. kind same raises Count: and the date; replace swaps the card and moves the old one to history:<slug>; new adds a card and its title to the ## Cards part; unclear changes nothing and comes back in ask. A card edit that names no existing card, repeats a title or looks planted is skipped. The engine writes every date, dates changed ## Now lines and Last updated:, and archives replaced page text. A created page starts with ## What it is and needs no line in portrait section landscapes. Optional actionLandscape marks the target for lessons about how the agent acts. learning.remember takes cards and actionLandscape too: each message becomes a card of the landscape it matches best, else of actionLandscape. A message that could not be saved comes back in unsaved with its text and a reason, no-landscape or refused.",
+      "notes": "With cards: true (schemaVersion 2) on proposal.prepare, validate and record, each landscape target carries its cards and an edit may use card instead of append, replace or create. kind same raises Count: and the date; replace swaps the card and moves the old one to history:<slug>; new adds a card and its title to the ## Cards part; unclear changes nothing and comes back in ask. A card edit that names no existing card, repeats a title or looks planted is skipped. The engine writes every date, dates changed ## Now lines and Last updated:, and archives replaced page text. A created page starts with ## What it is. Optional actionLandscape marks the target for lessons about how the agent acts. learning.remember needs cards: true, else it is refused, and takes actionLandscape: each message becomes a card of the landscape it matches best, else of actionLandscape. A message that could not be saved comes back in unsaved with its text and a reason, no-landscape or refused.",
       "edits": [
-        { "documentId": "landscape:baking", "baseHash": "$BASE_BAKING", "reason": "Said again.", "card": { "kind": "same", "old": "Oven timer" } },
+        {
+          "documentId": "landscape:baking",
+          "baseHash": "$BASE_BAKING",
+          "reason": "Said again.",
+          "card": {
+            "kind": "same",
+            "old": "Oven timer"
+          }
+        },
         {
           "documentId": "landscape:baking",
           "baseHash": "$BASE_BAKING",
           "reason": "The person corrected it.",
-          "card": { "kind": "replace", "old": "Oven heat", "title": "Oven heat", "words": ["oven", "hot", "temperature"], "text": "The oven runs hot by five degrees." }
+          "card": {
+            "kind": "replace",
+            "old": "Oven heat",
+            "title": "Oven heat",
+            "words": [
+              "oven",
+              "hot",
+              "temperature"
+            ],
+            "text": "The oven runs hot by five degrees."
+          }
         }
       ],
-      "ask": [{ "documentId": "landscape:baking", "title": "Oven timer", "text": "Skip the timer today." }]
+      "ask": [
+        {
+          "documentId": "landscape:baking",
+          "title": "Oven timer",
+          "text": "Skip the timer today."
+        }
+      ]
     },
     "landscapeAppend": {
       "capability": 1,
       "notes": "With landscapeAppend: 1, a grammar-2 append to an existing landscape may specify heading, the exact unique ATX heading line outside fenced code. The append goes at the end of that section, including subsections, or at end of file without heading. Missing or ambiguous headings refuse the proposal. A caller supplying the append directly may pass includeTargetText: false to proposal.prepare with exactly one existing landscape target; the response omits target text but still binds the current revision."
     },
-    "notes": "Send schemaVersion: 2 to proposal.prepare, proposal.validate and proposal.record (capability synthesis >= 2). Targets are required: portrait sections by sectionId (communication, trust, active-context, lessons, edges, episodes, voice, decisions, context-history, landscapes; never identity), up to 6 landscapes as landscape:<slug>, and landscape:new to allow one new landscape. The prompt carries each target's whole text; when system + prompt exceed systemAndPromptBytes, prepare fails with invalid_request and the host drops targets and asks again. A missing or repeated replace.old skips that edit (reported in skipped). Any guard refuses the whole run with error code refused and a fixed reason: portrait-headings, section-1-changed, portrait-size, portrait-shrank, landscape-size, landscape-exists, landscape-shape, landscape-link, or scan: added text looks planted (<kinds>). Suggestions that pass the scan go to synthesis-inbox.md after approval, or at record when nothing is left to approve.",
+    "notes": "Send schemaVersion: 2 to proposal.prepare, proposal.validate and proposal.record (capability synthesis >= 3). Targets are required: up to 6 landscapes as landscape:<slug>, and landscape:new to allow one new landscape. The prompt carries each target's whole text; when system + prompt exceed systemAndPromptBytes, prepare fails with invalid_request and the host drops targets and asks again. A missing or repeated replace.old skips that edit (reported in skipped). Any guard refuses the whole run with error code refused and a fixed reason: landscape-size, landscape-exists, landscape-shape, or scan: added text looks planted (<kinds>). Suggestions that pass the scan go to synthesis-inbox.md after approval, or at record when nothing is left to approve.",
     "limits": {
       "systemAndPromptBytes": 196608,
       "outputBytes": 65536,
@@ -268,23 +335,12 @@
       "edits": 64,
       "suggestions": 10,
       "suggestionBytes": 600,
-      "portraitGrowthBytes": 8192,
       "landscapeBytes": 256000
     },
     "modelOutput": {
       "schemaVersion": 2,
       "requestHash": "$REQUEST",
       "edits": [
-        {
-          "documentId": "portrait",
-          "sectionId": "communication",
-          "baseHash": "$BASE_COMMUNICATION",
-          "replace": {
-            "old": "short answers in plain words",
-            "new": "short answers with one example"
-          },
-          "reason": "The person asked for an example."
-        },
         {
           "documentId": "landscape:baking",
           "baseHash": "$BASE_BAKING",
@@ -299,13 +355,6 @@
             "text": "# Pastry\n\nLast updated: 2027-01-22\nTriggers: pastry, dough\n\n## Now\n\n- Dough rests one hour.\n"
           },
           "reason": "A new area of work."
-        },
-        {
-          "documentId": "portrait",
-          "sectionId": "landscapes",
-          "baseHash": "$BASE_LANDSCAPES",
-          "append": "- Pastry: `landscapes/pastry.md`. Triggers: pastry, dough.",
-          "reason": "Index the new landscape."
         }
       ],
       "suggestions": [
@@ -368,14 +417,6 @@
         ],
         "targets": [
           {
-            "documentId": "portrait",
-            "sectionId": "communication"
-          },
-          {
-            "documentId": "portrait",
-            "sectionId": "landscapes"
-          },
-          {
             "documentId": "landscape:baking"
           },
           {
@@ -410,6 +451,10 @@
         "line-length",
         "brush-rules"
       ]
+    },
+    "facts": {
+      "capability": 1,
+      "notes": "With facts: true on proposal.prepare, validate and record, a \"remember this\" message reaches the model as \"[saved with remember this]\", and the agent's text loses the sentences it repeated from memory. Pass the same messages to validate and record. The answer has edits and suggestions only."
     }
   }
 }
