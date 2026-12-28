@@ -16,6 +16,7 @@ MAX_OUTPUT = 65536
 MAX_PROMPT = 196608
 MAX_LANDSCAPE = 256_000
 MAX_HISTORY = 4 * 1024 * 1024
+MAX_STROKE = 128_000  # Also a brush. Only memory.save changes these.
 MAX_LANDSCAPE_TARGETS = 6
 MAX_EDITS = 64
 MAX_SUGGESTIONS, MAX_SUGGESTION = 10, 600
@@ -453,6 +454,8 @@ def check(snapshot, changes, created, known, additions, replaced):
         raise Refused('landscape-size')
     if any(d.startswith('history:') and len(encoded(after)) > MAX_HISTORY for d, (_, after) in changes.items()):
         raise Refused('history-size')
+    if any(d.startswith(('stroke:', 'brush:')) and len(encoded(after)) > MAX_STROKE for d, (_, after) in changes.items()):
+        raise Refused('document-size')
     if created:
         if not landscape_shape(changes[created][1], snapshot.cards):
             raise Refused('landscape-shape')

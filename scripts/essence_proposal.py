@@ -103,19 +103,21 @@ def landscapes(fd, targets):
 
 
 def side_files(fd, targets):
-    """Texts and file identities of the cards and history files of the selected landscapes; '' when absent."""
+    """Texts and file identities of the cards and history files of the selected landscapes, and of a stroke or
+    brush that memory.save changes; '' when absent."""
     import essence_content as content
     from essence_journal import PLACES
     texts, identities = {}, {}
     for document, _ in targets:
-        if not document.startswith('landscape:') or document == learning.NEW:
+        if document in ('portrait', learning.NEW):
             continue
-        for kind in ('cards', 'history'):
-            key = kind + ':' + document[10:]
+        own, _, slug = document.partition(':')
+        for kind in ('cards', 'history') if own == 'landscape' else (own,):
+            key = kind + ':' + slug
             raw = identity = None
             try:
                 with content.folder(fd, kind) as folder:
-                    raw, identity = image(folder, document[10:] + '.md', PLACES[kind][1])
+                    raw, identity = image(folder, slug + '.md', PLACES[kind][1])
                 texts[key] = (raw or b'').decode('utf-8')
             except FileNotFoundError:
                 texts[key] = ''
