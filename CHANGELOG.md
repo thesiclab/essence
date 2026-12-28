@@ -12,14 +12,14 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
   - The model's answer has no `facts` any more. `learning.remember` saves a card and needs `cards: true`. Without it the call is refused.
   - A new landscape needs no line in section 11.
   - Older records that changed the portrait can still be read, reviewed, rejected and undone. A portrait change that still waits for approval can only be rejected. To keep it, add the line to the file yourself.
-  - The Claude Code synthesis hook updates landscapes only. A run that changes the portrait is rejected, and the changed version is kept in `portraits/`. Without a landscape no run starts. `ESSENCE_PORTRAIT_MAX` now only sets the size warning at session start.
+  - The Claude Code synthesis hook updates landscapes only. A run that changes the portrait is rejected. A changed `stories.md` is put back, as strokes and brushes are. Every version that is put back is kept in `rejected/<time>/`, and the log names it. Without a landscape no run starts. `ESSENCE_PORTRAIT_MAX` now only sets the size warning at session start.
   - Essence for Hermes is unchanged. It carries its own copy of Essence 5.0.0 and still learns into the portrait.
 - A new store starts with the Identity in `templates/portrait.md` instead of an empty portrait. Existing portraits stay as they are (#145).
 
 ### Added
 
 - Stories: the optional file `stories.md` for moments and example exchanges. `browse.read` opens it as `stories`, and it is listed and searched (capability `stories: 1`). Learning never writes to it (#145).
-- `portrait.setName` puts the user's name in its one line of the Identity and changes nothing else (capability `userName: 1`). A portrait without that line is refused and stays as it is (#145).
+- `portrait.setName` puts the user's name in its one line of the Identity and changes nothing else (capability `userName: 1`). A portrait without that line, or with more than a plain name on it, is refused and stays as it is (#145).
 - `history.undo` can take back a direct portrait edit. `browse.edit` on the portrait returns its `transactionId` (#145).
 
 ### Fixed

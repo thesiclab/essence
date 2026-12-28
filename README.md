@@ -40,7 +40,7 @@ The host picks the targets ([grammar 2](contracts/v1/synthesis.json)): up to six
 
 With `stories: 1`, `browse.read` opens the optional file `stories.md` under the ID `stories`, `browse.list` lists it and `browse.search` finds its lines. There is no operation that writes to it.
 
-With `userName: 1`, `portrait.setName` puts the user's name in its one line of the Identity and changes nothing else. It takes a plain name only, and `history.undo` takes it back. A portrait without that line is refused and stays as it is.
+With `userName: 1`, `portrait.setName` puts the user's name in its one line of the Identity and changes nothing else. It takes a plain name only, and `history.undo` takes it back. A portrait without that line, or with more than a plain name on it, is refused and stays as it is.
 
 With `landscapeList: 1`, `context.select` with any event but `input` takes `listBytes` (256 or more, a part of `budgetBytes`) and returns `landscapeList`: the text of the [landscape list](#the-landscapes), ready to show. The host shows it as it is. It is empty when the store has no landscapes.
 
@@ -284,8 +284,10 @@ The PreCompact and SessionEnd hooks run `hooks/essence-synthesize.sh`. The hook 
 4. It saves a copy of the portrait and of every landscape. Without a landscape there is nothing to update, and the run stops.
 5. It starts one `claude -p` run with only the Read and Edit tools. The prompt tells the model to make small, surgical edits under the shape rules. The model has no shell and no network. The slice is marked as untrusted data.
 6. A supervisor checks the result. It puts the saved copies back if any of these is true:
-   - the portrait changed. The changed version is kept as `portraits/<time>-rejected.md`, in case the person edited it during the run,
+   - the portrait changed,
    - an added line looks planted (see [Guarding the memory itself](#guarding-the-memory-itself)).
+
+   A changed stroke, brush or `stories.md` is always put back. Every version it replaces is kept in `rejected/<time>/`, in case the person edited the file during the run. The log names each one.
 7. If the run passes, the supervisor records how far the transcript was read and deletes the slice.
 
 Synthesis never changes the portrait, whether it holds the Identity alone or all eleven sections.

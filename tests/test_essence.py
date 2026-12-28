@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -104,6 +105,12 @@ else:
     add("landscapes/orchard.md", "- 2027-01-01: a new lesson from the fake run.\n")
 if mode == "portrait":
     add("portrait.md", "- A line the synthesis made up.\n")
+elif mode == "person":      # the person saves two files while the run works
+    text = open("portrait.md").read()
+    open("portrait.md", "w").write(text.replace("### 5. LESSONS\n", "### 5. LESSONS\n- The person's own lesson.\n"))
+    add("landscapes/pond.md", "- The person's own pond line.\n")
+elif mode == "stories":
+    add("stories.md", "A story the synthesis made up.\n")
 elif mode in ("strokes", "brushes"):
     add(mode + "/order.md", "- a line the synthesis made up\n")
     add(mode + "/new.md", "# Invented by the synthesis\n")
@@ -351,6 +358,12 @@ class SynthesizeTest(unittest.TestCase):
         return subprocess.run(["bash", os.path.join(HOOKS, "session-start-verify.sh")], env=dict(self.env, **env),
                               capture_output=True, text=True).stdout
 
+    def kept(self, name):
+        """The replaced version of a file, found the way a person finds it: the log says where it is."""
+        found = re.search(rf"the changed {re.escape(name)} was kept as (\S+)", self.read("last-synthesis.log"))
+        self.assertTrue(found, self.read("last-synthesis.log"))
+        return self.read(found[1])
+
     def status(self):
         return json.loads(self.read("synthesis-status.json"))
 
@@ -369,7 +382,7 @@ class SynthesizeTest(unittest.TestCase):
                 state = json.loads(self.read("synth-state.json"))
                 self.assertEqual(state[self.transcript], os.path.getsize(self.transcript))
                 self.assertEqual(os.listdir(os.path.join(self.dir, "run")), [])   # the slice and the copies are gone
-                self.assertFalse(os.path.exists(os.path.join(self.dir, "portraits")))
+                self.assertFalse(os.path.exists(os.path.join(self.dir, "rejected")))
 
     def test_a_run_that_changes_the_portrait_is_rejected(self):
         for portrait in (self.original, read(ELEVEN)):
@@ -381,10 +394,61 @@ class SynthesizeTest(unittest.TestCase):
                 self.assertEqual(self.read("portrait.md"), portrait)
                 self.assertEqual(self.read("landscapes/orchard.md"), self.LANDSCAPE)
                 self.assertFalse(os.path.exists(os.path.join(self.dir, "synth-state.json")))
-        # The changed version is kept: the person may have edited the file during the run.
-        kept = os.listdir(os.path.join(self.dir, "portraits"))
-        self.assertTrue(kept and all(name.endswith("-rejected.md") for name in kept))
-        self.assertIn("made up", self.read("portraits/" + kept[0]))
+                self.assertIn("made up", self.kept("portrait.md"))
+
+    def test_edits_the_person_makes_during_a_rejected_run_are_kept(self):
+        self.write("portrait.md", read(ELEVEN))
+        self.write("landscapes/pond.md", "# Pond\n\nTriggers: frog\n")
+        r = self.run_synth("person")
+        self.assertEqual(self.status()["verdict"], "the portrait was changed", r.stderr)
+        self.assertEqual(self.read("portrait.md"), read(ELEVEN))
+        self.assertEqual(self.read("landscapes/pond.md"), "# Pond\n\nTriggers: frog\n")
+        self.assertIn("### 5. LESSONS\n- The person's own lesson.\n", self.kept("portrait.md"))
+        self.assertIn("- The person's own pond line.\n", self.kept("landscapes/pond.md"))
+
+    def test_an_edit_saved_while_the_portrait_is_put_back_is_kept(self):
+        # The person saves right after the hook's first command on the live portrait once the run is over.
+        for tool in ("install", "mv"):
+            path = os.path.join(self.tmp, "bin", tool)
+            with open(path, "w") as f:
+                f.write(f"""#!/bin/sh
+{shutil.which(tool)} "$@" || exit
+case "$*" in *"$ESSENCE_DIR/portrait.md"*)
+  if [ -e "$HOME/prompt.txt" ] && [ ! -e "$HOME/saved" ]; then
+    touch "$HOME/saved"; printf 'The late edit.\\n' >> "$ESSENCE_DIR/portrait.md"
+  fi;; esac
+""")
+            os.chmod(path, 0o755)
+        r = self.run_synth("portrait")
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "saved")), r.stderr)
+        texts = [read(os.path.join(folder, name)) for folder, _, names in os.walk(self.dir) for name in names]
+        self.assertTrue(any("The late edit." in text for text in texts))
+        self.assertIn(self.original, texts)   # the portrait from before the run is still there too
+
+    def test_stories_are_never_edited(self):
+        for before in ("# Stories\n", None):
+            with self.subTest(before=before):
+                if before:
+                    self.write("stories.md", before)
+                r = self.run_synth("stories")
+                self.assertEqual(self.status()["verdict"], "ok", r.stderr)
+                self.assertIn("a new lesson from the fake run", self.read("landscapes/orchard.md"))   # this edit stays
+                if before:
+                    self.assertEqual(self.read("stories.md"), before)
+                    os.remove(os.path.join(self.dir, "stories.md"))
+                else:
+                    self.assertFalse(os.path.exists(os.path.join(self.dir, "stories.md")))
+                self.assertIn("made up", self.kept("stories.md"))
+                self.assertIn("stories are never edited by synthesis", self.read("last-synthesis.log"))
+                os.remove(os.path.join(self.dir, "synth-state.json"))
+
+    def test_triggers_that_only_the_portrait_holds_are_in_the_prompt(self):
+        self.write("portrait.md", read(ELEVEN).rstrip() + "\n- **Pond** (landscapes/pond.md). Triggers: frog, reed.\n")
+        self.write("landscapes/pond.md", "# Pond\n")
+        self.run_synth("good")
+        prompt = read(os.path.join(self.tmp, "prompt.txt"))
+        self.assertIn("landscapes/pond.md Triggers: frog, reed", prompt)
+        self.assertIn("landscapes/orchard.md Triggers: pear, ladder", prompt)
 
     def test_the_prompt_offers_landscapes_and_no_portrait_edit(self):
         self.run_synth("good")

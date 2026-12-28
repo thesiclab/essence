@@ -14,6 +14,7 @@
 #      work shows in the slice. It never changes the portrait.
 #   5. A supervisor waits for it, checks that the portrait is untouched and scans what was added (if not
 #      clean: puts the saved copies back), records how far the transcript was read, and deletes the slice.
+#      Every version it replaces is kept in rejected/<time>/: the person may have edited it during the run.
 # The hook returns at once; steps 4 and 5 run in the background.
 #
 # --dry   work on a COPY of the essence folder (printed), change nothing real, record nothing.
@@ -127,6 +128,7 @@ trap 'rm -f "$LOCK"; exit 130' INT TERM HUP
 # --- the new part of the transcript --------------------------------------------------------------------
 TS="$(date +%Y%m%d-%H%M%S)"
 SLICE="$RUN_DIR/slice-$TS.txt"
+REJECTED="$ESSENCE_DIR/rejected/$TS"
 FROM="$(python3 - "$STATE" "$TRANSCRIPT" <<'PY'
 import json, sys
 try: print(int(json.load(open(sys.argv[1])).get(sys.argv[2], 0)))
@@ -150,6 +152,8 @@ STROKE_DIR="$ESSENCE_DIR/strokes"; STROKES_BEFORE="$RUN_DIR/strokes-$TS"   # str
 mkdir -p "$STROKES_BEFORE"; private_copy "$STROKES_BEFORE/" "$STROKE_DIR"/*.md
 BRUSH_DIR="$ESSENCE_DIR/brushes"; BRUSHES_BEFORE="$RUN_DIR/brushes-$TS"   # brushes are never the synthesis's to edit
 mkdir -p "$BRUSHES_BEFORE"; private_copy "$BRUSHES_BEFORE/" "$BRUSH_DIR"/*.md
+STORIES="$ESSENCE_DIR/stories.md"; STORIES_BEFORE="$RUN_DIR/stories-$TS.md"   # nor is stories.md
+private_copy "$STORIES_BEFORE" "$STORIES"
 
 # --- history: if the essence folder is a git repository (git init there; keep it local), what changed since the last
 # commit was changed by hand or by the session itself: commit it first, so the synthesis run is a commit of its own. ---
@@ -261,7 +265,11 @@ PROMPT="${PROMPT//@DIR@/$ESSENCE_DIR}"
 PROMPT="${PROMPT//@SLICE@/$SLICE}"
 PROMPT="${PROMPT//@PERSON@/$PERSON}"
 PROMPT="${PROMPT//@AGENT@/$AGENT}"
-for f in "$LAND_DIR"/*.md; do PROMPT+=$'\n'"- $f $(grep -m1 '^Triggers:' "$f" || true)"; done
+# An older portrait can hold a landscape's trigger words in section 11 instead of the page itself.
+INDEX="$(sed -n '/^### 11\. /,$p' "$PORTRAIT")"
+for f in "$LAND_DIR"/*.md; do
+  PROMPT+=$'\n'"- $f $(grep -m1 '^Triggers:' "$f" || grep -F "landscapes/${f##*/}" <<< "$INDEX" | grep -iom1 'Triggers:.*' || true)"
+done
 
 # --- a supervisor runs the agent (in the background unless --wait) and checks the result ---------------------------------------------
 {
@@ -269,6 +277,36 @@ for f in "$LAND_DIR"/*.md; do PROMPT+=$'\n'"- $f $(grep -m1 '^Triggers:' "$f" ||
 } > "$LOG"
 private_edit "$LOG"
 trap - EXIT INT TERM HUP
+
+# put_back FILE COPY: FILE is again what COPY holds, or gone if there is no COPY. The version it replaces is kept.
+put_back() {
+  local file="$1" copy="$2" name="${1#"$ESSENCE_DIR"/}"
+  [ -e "$file" ] || [ -e "$copy" ] || return 0
+  cmp -s "$file" "$copy" && return 0
+  if [ -e "$file" ]; then
+    # Move it, so an edit saved up to this moment goes along.
+    if ! { mkdir -p "$(dirname "$REJECTED/$name")" && mv -- "$file" "$REJECTED/$name"; }; then
+      echo "Essence: $name could not be put back" >> "$LOG"; return 0
+    fi
+    private_edit "$REJECTED/$name" || true
+    echo "Essence: the changed $name was kept as ${REJECTED#"$ESSENCE_DIR"/}/$name" >> "$LOG"
+  fi
+  [ -e "$copy" ] || return 0
+  # ln never replaces a file: one saved since the move stays.
+  if ln -- "$copy" "$file" 2>/dev/null; then rm -f -- "$copy"
+  elif [ -e "$file" ]; then
+    { mkdir -p "$(dirname "$REJECTED/$name")" && mv -- "$copy" "$REJECTED/$name.before"; } || return 0
+    echo "Essence: $name was saved again meanwhile and stays; the version from before the run is ${REJECTED#"$ESSENCE_DIR"/}/$name.before" >> "$LOG"
+  else private_copy "$file" "$copy" || echo "Essence: $name could not be put back" >> "$LOG"
+  fi
+}
+
+put_back_folder() {   # put_back_folder FOLDER COPIES
+  local f
+  for f in "$1"/*.md "$2"/*.md; do
+    if [ -f "$f" ]; then put_back "$1/${f##*/}" "$2/${f##*/}"; fi
+  done
+}
 
 supervise() {
   trap 'rm -f "$LOCK"; exit 130' INT TERM HUP
@@ -292,15 +330,21 @@ supervise() {
         verdict="scan: the edit of $(basename "$f") has text that looks planted"; echo "Essence: scan of $(basename "$f"): $found" >> "$LOG"; }
     done
   fi
+  if [ -d "$STROKE_DIR" ] && ! diff -rq "$STROKES_BEFORE" "$STROKE_DIR" >/dev/null 2>&1; then
+    put_back_folder "$STROKE_DIR" "$STROKES_BEFORE"
+    echo "Essence: the run changed a stroke; strokes are never edited by synthesis: that change was undone" >> "$LOG"
+  fi
+  if [ -d "$BRUSH_DIR" ] && ! diff -rq "$BRUSHES_BEFORE" "$BRUSH_DIR" >/dev/null 2>&1; then
+    put_back_folder "$BRUSH_DIR" "$BRUSHES_BEFORE"
+    echo "Essence: the run changed a brush; brushes are never edited by synthesis: that change was undone" >> "$LOG"
+  fi
+  if { [ -f "$STORIES" ] || [ -f "$STORIES_BEFORE" ]; } && ! cmp -s "$STORIES_BEFORE" "$STORIES"; then
+    put_back "$STORIES" "$STORIES_BEFORE"
+    echo "Essence: the run changed stories.md; stories are never edited by synthesis: that change was undone" >> "$LOG"
+  fi
   if [ "$verdict" != ok ]; then
-    if ! cmp -s "$BEFORE" "$PORTRAIT"; then
-      # The person or the session may have edited it during the run: keep that version.
-      mkdir -p "$ESSENCE_DIR/portraits"
-      private_copy "$ESSENCE_DIR/portraits/$TS-rejected.md" "$PORTRAIT"
-      echo "Essence: the changed portrait was kept as portraits/$TS-rejected.md" >> "$LOG"
-    fi
-    private_copy "$PORTRAIT" "$BEFORE"
-    private_copy "$LAND_DIR/" "$LAND_BEFORE"/*.md
+    put_back "$PORTRAIT" "$BEFORE"
+    for f in "$LAND_BEFORE"/*.md; do put_back "$LAND_DIR/${f##*/}" "$f"; done
     echo "Essence: RUN REJECTED ($verdict). The portrait and the landscapes were put back as they were." >> "$LOG"
   else
     for f in "$LAND_DIR"/*.md; do
@@ -308,23 +352,13 @@ supervise() {
       cmp -s "$f" "$LAND_BEFORE/$(basename "$f")" 2>/dev/null && continue
       if [ "$(stat -c %s "$f")" -gt "$LANDSCAPE_MAX" ] && [ -e "$LAND_BEFORE/$(basename "$f")" ] \
          && [ "$(stat -c %s "$f")" -gt "$(stat -c %s "$LAND_BEFORE/$(basename "$f")")" ]; then
-        private_copy "$f" "$LAND_BEFORE/$(basename "$f")"
+        put_back "$f" "$LAND_BEFORE/$(basename "$f")"
         echo "Essence: landscape $(basename "$f") would grow past its cap ($LANDSCAPE_MAX bytes): that edit was undone" >> "$LOG"
       else
         private_edit "$f"
         echo "Essence: landscape changed: $(basename "$f")" >> "$LOG"
       fi
     done
-    if [ -d "$STROKE_DIR" ] && ! diff -rq "$STROKES_BEFORE" "$STROKE_DIR" >/dev/null 2>&1; then   # put every stroke back as it was
-      for f in "$STROKE_DIR"/*.md; do [ -e "$f" ] && [ ! -e "$STROKES_BEFORE/$(basename "$f")" ] && rm -f -- "$f"; done
-      private_copy "$STROKE_DIR/" "$STROKES_BEFORE"/*.md
-      echo "Essence: the run changed a stroke; strokes are never edited by synthesis: that change was undone" >> "$LOG"
-    fi
-    if [ -d "$BRUSH_DIR" ] && ! diff -rq "$BRUSHES_BEFORE" "$BRUSH_DIR" >/dev/null 2>&1; then   # put every brush back as it was
-      for f in "$BRUSH_DIR"/*.md; do [ -e "$f" ] && [ ! -e "$BRUSHES_BEFORE/$(basename "$f")" ] && rm -f -- "$f"; done
-      private_copy "$BRUSH_DIR/" "$BRUSHES_BEFORE"/*.md
-      echo "Essence: the run changed a brush; brushes are never edited by synthesis: that change was undone" >> "$LOG"
-    fi
     gitc "Synthesis $TS: edits from the session transcript"
     if [ "$rc" = 0 ] && [ "$DRY" = 0 ]; then      # remember how far this transcript was read
       python3 - "$STATE" "$TRANSCRIPT" "$END" <<'PY'
@@ -342,7 +376,7 @@ os.replace(tmp, p)
 PY
     fi
   fi
-  rm -f "$SLICE" "$BEFORE"; rm -rf "$LAND_BEFORE" "$STROKES_BEFORE" "$BRUSHES_BEFORE"
+  rm -f "$SLICE" "$BEFORE" "$STORIES_BEFORE"; rm -rf "$LAND_BEFORE" "$STROKES_BEFORE" "$BRUSHES_BEFORE"
   printf '{"finished":"%s","run":"%s","agent_exit":%s,"verdict":"%s","dry":%s}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TS" "$rc" "$verdict" "$([ "$DRY" = 1 ] && echo true || echo false)" > "$STATUS"
   private_edit "$STATUS"

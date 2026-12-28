@@ -19,11 +19,11 @@ There are two ways through the install. `./install.sh` does the mechanical part 
 
 ### What it costs
 
-- **Tokens at every session start.** Your agent reads the whole portrait into its context at every start and after every compaction. The template is 635 bytes. A rough rule for English text is 4 bytes per token, so that is about 160 tokens. This is an estimate. It was not measured.
+- **Tokens at every session start.** Your agent reads the whole portrait into its context at every start and after every compaction. The template is 4338 bytes. A rough rule for English text is 4 bytes per token, so that is about 1,100 tokens. This is an estimate. It was not measured.
 - **Tokens on every prompt.** The time line is about 25 tokens. The nudge adds about 100 tokens, and only when a conversation has grown past 6 MB, then every 3 MB.
 - **A model run at every compaction and every session end.** The synthesis runs `claude -p` with the model `opus` (setting `ESSENCE_MODEL`). It runs only when the new part of the transcript holds at least 3 messages from you (`ESSENCE_MIN_MESSAGES`). Its input is bounded by the code: the transcript slice is at most 600000 bytes, and each landscape it opens at most 30000 bytes. It uses several turns with Read and Edit, so it reads some of that more than once. Its token use and its price were not measured. It is billed to the account your `claude` command logs in with.
 - **No model for the checks.** The Stop check, the nudge, the time line and the brush-rules check are local scripts. They use no model and no network.
-- **Disk.** A synthesis keeps no copies after a run that passed. A rejected run that changed the portrait leaves that version in `~/.claude/essence/portraits/`. Nothing deletes it.
+- **Disk.** A synthesis keeps no copies after a run that passed. When it puts a file back, it leaves the version it replaced in `~/.claude/essence/rejected/<time>/`. Nothing deletes it.
 
 ### Limits
 
@@ -402,7 +402,7 @@ Now run the session-start hook by hand. It is the same command Claude Code runs:
 echo '{"source":"startup"}' | bash ~/.claude/scripts/session-start-verify.sh
 ```
 
-You should see `## Essence Portrait`, your section 1, and a block that starts with `READ YOUR ENTIRE PORTRAIT NOW` and gives Read ranges such as `offset=1 limit=9`, then the list of your landscapes once you have any, then a `Sketchbook` block that names the parts of it to read and the scope.
+You should see `## Essence Portrait`, your section 1, and a block that starts with `READ YOUR ENTIRE PORTRAIT NOW` and gives Read ranges such as `offset=1 limit=54`, then the list of your landscapes once you have any, then a `Sketchbook` block that names the parts of it to read and the scope.
 
 #### 9. Optional: keep a local history
 
@@ -465,10 +465,11 @@ What it does, in order:
 
 1. It takes a lock, so only one synthesis runs at a time.
 2. It cuts the part of the transcript that no earlier run has read down to a plain-text slice.
-3. It saves copies of the portrait, the landscapes, the strokes and the brushes until the run is checked. Without a landscape there is nothing to update, and the run stops.
+3. It saves copies of the portrait, the landscapes, the strokes, the brushes and `stories.md` until the run is checked. Without a landscape there is nothing to update, and the run stops.
 4. It starts one `claude -p` run with only the Read and Edit tools, in `~/.claude/essence`, without your other hooks.
 5. It checks the result. It puts the saved copies back if the portrait changed, or if an added line looks planted (an instruction, a secret, an unknown web address, hidden characters).
-6. If the portrait changed, it keeps that version as `~/.claude/essence/portraits/<time>-rejected.md`, in case you edited the file during the run.
+   A changed stroke, brush or `stories.md` is always put back.
+6. It keeps every version it replaces in `~/.claude/essence/rejected/<time>/`, in case you edited the file during the run. The log names each one.
 
 ### Run it once by hand
 
@@ -755,7 +756,7 @@ Then match what you see:
 | `only N new messages from ... skipping (need 3)` | Fewer than 3 new messages from you since the last run.             | Nothing to fix. The next long session triggers a run. Lower `ESSENCE_MIN_MESSAGES` to change the threshold. |
 | `claude: command not found` and `agent exit 127` | The hook could not find the `claude` command on its PATH.          | Make sure `command -v claude` works in the shell you start Claude Code from.                                |
 | `agent exit` other than 0                        | The model run failed, for example a login or quota error.          | Run `claude -p "say ok"` by hand to see the error.                                                          |
-| `RUN REJECTED (...)`                             | The supervisor rolled the run back. The reason is in the brackets. | Nothing was lost. Read the reason. If it was `the portrait was changed` and you edited it during the run, put your version back from `portraits/<time>-rejected.md`.                 |
+| `RUN REJECTED (...)`                             | The supervisor rolled the run back. The reason is in the brackets. | Nothing was lost. Read the reason. If you edited a file during the run, your version is in `rejected/<time>/`. The log names it.                 |
 | `a synthesis is already running, skipping.`      | Another run holds the lock.                                        | Wait for it. A lock whose process has ended is removed by the next run.                                     |
 | `verdict: ok` and no `landscape changed` line    | The model found nothing that should change the next session.       | Nothing to fix. A routine session makes no edits.                                                           |
 | `no landscape in ... to update, skipping`        | There is no landscape yet.                                         | Add one (see Growing it).                                                                                   |
