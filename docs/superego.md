@@ -60,8 +60,8 @@ Most rules never need a hook. A hook for everything would be a cage. Keep the li
 For a person, the smack and the memory of the smack are two things. For an agent they have to be one thing: the
 hook must stay in place, because nothing else will remember.
 
-There is a second, slower half. When a hook catches the agent, the catch is in the session transcript. The
-synthesis reads the transcript and can write the lesson into a landscape. The hook stops the act today. The
+There is a second, slower half: the written rule. The synthesis is told to leave out lessons about how the agent
+behaves with its person, so the person and the agent write that rule together. The hook stops the act today. The
 written line shapes who shows up tomorrow. Neither is enough alone.
 
 ## How to add a check

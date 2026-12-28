@@ -455,6 +455,7 @@ case "$*" in *"$ESSENCE_DIR/portrait.md"*)
         prompt = read(os.path.join(self.tmp, "prompt.txt"))
         self.assertIn("orchard.md Triggers: pear, ladder", prompt)
         self.assertIn("a run that changes it is thrown away", prompt)
+        self.assertIn("Leave out any lesson about how the agent behaves with the person", prompt)
         for gone in ("### Section", "section 11", "SURGICAL EDITS to the portrait", "@DIR@", "@SLICE@", "@PERSON@", "@AGENT@"):
             self.assertNotIn(gone, prompt)
         self.assertIn("candidate for the memory files or the sketchbook (you cannot write those)", prompt)

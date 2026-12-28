@@ -48,7 +48,7 @@ With `cards: 1`, cards and history are part of the store. `browse.read` opens `c
 
 With `landscapeShortlist: 1`, that call also takes `shortlist: true` and the `conversation` before the message. It then returns up to six pages worth asking a model about, each with its one-line description. A host can let a model choose and pass its choice as `landscape`. Essence itself never calls a model. The `counts` it returns let the host skip counting the pages again for the next message.
 
-A proposal request with `cards: true` files each lesson as a card. The model compares it with the existing cards of the landscape. The same lesson raises `Count:`. A contradiction replaces the card and moves the old one to history. If it is unclear whether the person meant a standing rule, nothing changes and the reply lists it under `ask`, so the agent can ask the person. Essence writes the dates. `actionLandscape` names the landscape for lessons about how the agent acts. "Remember this" becomes a card too, so `learning.remember` needs `cards: true`; what matches no landscape comes back under `unsaved`.
+A proposal request with `cards: true` files each lesson as a card. The model compares it with the existing cards of the landscape. The same lesson raises `Count:`. A contradiction replaces the card and moves the old one to history. If it is unclear whether the person meant a standing rule, nothing changes and the reply lists it under `ask`, so the agent can ask the person. Essence writes the dates. The prompt tells the model to leave out lessons about how the agent behaves with its person, so `proposal.*` accepts `actionLandscape` and ignores it. "Remember this" becomes a card too, so `learning.remember` needs `cards: true`; what matches no landscape comes back under `unsaved`.
 
 The host decides with `cards: true`, not the store. On a store without cards, such a request also picks one landscape, and the first lesson creates `cards/<name>.md` and a `## Cards` part on the page. A request without `cards: true` keeps the earlier picking and learning. Once a card is learned, Essence 3.12.0 and older refuse the store's change history, so they can no longer learn or undo there. Restart every open session at the update.
 
@@ -156,7 +156,7 @@ Updated: 2027-01-22 17:15
 Visitors use the second network. The code is on the fridge.
 ```
 
-`Words:` holds the words the person would use, other words for the same thing included. After `Updated:` a card can have `Count: 4` (how often the lesson came up) and `Before: merge`, `Before: build` or `Before: orders` (a rule to show right before a pull request merge, a new agent, or a message to a running agent). Replaced text moves to `history/<name>.md` with the date it was replaced. Nothing is deleted.
+`Words:` holds the words the person would use, other words for the same thing included. After `Updated:` a card can have `Count: 4` (how often the lesson came up) and `Before: merge`, `Before: build` or `Before: orders` (a rule to show right before a pull request merge, a new agent, or a message to a running agent). Learning adds no `Before:` line and keeps one that is there. Replaced text moves to `history/<name>.md` with the date it was replaced. Nothing is deleted.
 
 ### The strokes
 

@@ -222,9 +222,9 @@ For every candidate edit, ask: "would the next session work differently without 
 
 ## How to write
 
-- ONE rule or fact per line. A rule keeps its reason in one short clause, or in the person's own words quoted verbatim in italics after the rule, like this: - Go at the person's pace: give one step, then wait. *"one step at a time. wait for me."*
+- ONE rule or fact per line. A rule keeps its reason in one short clause, or in the person's own words quoted verbatim in italics after the rule, like this: - Ship from `main` only: the old branch has the wrong prices. *"only from main, the old one has the wrong prices."*
 - Quotes are copied exactly from PERSON lines in the slice, spelling included. Never paraphrase a quote, never invent one, never join two quotes. Never quote an AGENT line as @PERSON@.
-- Condition first, then the instruction: "If the person is on a phone, run the check yourself."
+- Condition first, then the instruction: "If the build is older than a day, build again before you ship."
 - An instruction has at most 20 words. Any other sentence has at most 25. Active voice with a named actor. Simple past, not present perfect.
 - No em dashes and no semicolons in text you write. No filler words (just, really, actually, simply).
 - One term for one thing: say "@PERSON@" and "@AGENT@" (or "you" for a rule addressed to @AGENT@). Use "Claude" only for the model itself.
@@ -236,7 +236,8 @@ For every candidate edit, ask: "would the next session work differently without 
 2. The landscapes and their trigger words are listed at the end of this prompt. For each one whose trigger words or subject appear in the slice:
 - Read its file whole.
 - Bring it up to date from what the slice shows: rewrite an open thread in place when its state changed, add a new trap or decision as one dated line, correct a "how it works" line that the slice shows to be wrong or changed.
-- A lesson or a correction from @PERSON@ goes in the landscape it is about, with its date.
+- A lesson or a correction from @PERSON@ about the work goes in the landscape it is about, with its date.
+- Leave out any lesson about how @AGENT@ behaves with @PERSON@: no edit and no candidate in your summary.
 - A landscape says what is true NOW. Remove a line that the slice shows is no longer true. Do not keep history in it. Day-to-day state lives in the sketchbook, not here.
 - Keep its headings and its shape: one fact per line, each with its date and marked as checked, from the record, or assumed. Mark what the slice does not settle as "unconfirmed".
 - Add nothing that the slice does not show. If the slice does not touch a landscape, do not open it.

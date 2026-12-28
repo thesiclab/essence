@@ -88,6 +88,15 @@ class Facts(unittest.TestCase):
             self.assertNotIn('"facts"', system)
             self.assertNotIn('portrait', system)
 
+    def test_every_prompt_leaves_out_lessons_about_the_agents_behavior(self):
+        for extra in ({}, {'cards': True}):
+            base = dict(source=self.source(1), model=MODEL, schemaVersion=2, targets=[dict(documentId='landscape:orchard')],
+                        messages=[dict(role='user', text='Hi.')], facts=True, **extra)
+            plain = self.ok('proposal.prepare', **base)
+            self.assertIn('Leave out any lesson about how the agent behaves with its person', plain['system'])
+            for action in ('landscape:orchard', 'landscape:gone', None):  # Accepted from older hosts and ignored.
+                self.assertEqual(self.ok('proposal.prepare', actionLandscape=action, **base), plain)
+
     def test_memory_the_agent_repeats_is_left_out_of_the_model_view(self):
         told = 'Rosa hung the pear lanterns by the gate last winter.'
         stories = self.root / 'stories.md'

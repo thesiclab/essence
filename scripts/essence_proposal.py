@@ -9,6 +9,7 @@ import essence_learning as learning
 import essence_proposal_schema as schema
 
 COMMON = ('path', 'source', 'model')
+# actionLandscape is accepted from older hosts and ignored.
 OPTIONAL = ('targets', 'schemaVersion', 'facts', 'cards', 'actionLandscape')
 # Essence 4.0.0 and earlier kept a checksum file beside the portrait. Only their records still name it.
 DIGEST = 'portrait.md.sha256'
@@ -65,8 +66,6 @@ def cards_run(args):
     """A cards run (capability cards: 1): landscapes learn through their cards; changed pages get dates."""
     value = args.get('cards', False)
     schema.require(type(value) is bool and (not value or version(args) == learning.VERSION))
-    if 'actionLandscape' in args:
-        schema.require(value and isinstance(args['actionLandscape'], str))
     return value
 
 

@@ -16,6 +16,7 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
   - Essence for Hermes is unchanged. It carries its own copy of Essence 5.0.0 and still learns into the portrait.
 - A new store starts with the Identity in `templates/portrait.md` instead of an empty portrait. Existing portraits stay as they are (#145).
 - Learning sees a message that starts with "remember this" like any other message. `learning.remember` works as before (#154).
+- The learning prompts, also the one in the Claude Code hook, tell the model to leave out lessons about how the agent behaves with its person. `proposal.*` still accepts `actionLandscape` and ignores it. In `context.select` and `learning.remember` it works as before. Learning adds no `Before:` line to a card and keeps one that is there.
 
 ### Added
 
