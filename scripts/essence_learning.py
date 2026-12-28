@@ -85,9 +85,10 @@ CARDS_SYSTEM = (
 class Refused(Exception):
     """A whole learning run is refused. The reason is a fixed code, never model or store text."""
 
-    def __init__(self, reason):
+    def __init__(self, reason, new_hosts=()):
         super().__init__(reason)
         self.reason = reason
+        self.new_hosts = new_hosts  # Set when unknown web hosts are all the scan found.
 
 
 def target_hash(request_hash, document, section):
@@ -459,7 +460,7 @@ def check(snapshot, changes, created, known, additions, replaced):
     if created:
         if not landscape_shape(changes[created][1], snapshot.cards):
             raise Refused('landscape-shape')
-    kinds = set()
+    kinds, new_hosts = set(), set()
     for document, (before, after) in changes.items():
         if document.startswith('history:'):
             continue  # Text that was in the store already.
@@ -469,8 +470,11 @@ def check(snapshot, changes, created, known, additions, replaced):
         else:
             findings = schema._scan.scan(before or '', after, 'landscape', known)
         kinds.update(f['kind'] for f in findings)
+        if findings:
+            new_hosts |= schema._scan.hosts(after).difference(*map(schema._scan.hosts, (before, *known)))
     if kinds:
-        raise Refused('scan: added text looks planted (' + ', '.join(sorted(kinds)) + ')')
+        raise Refused('scan: added text looks planted (' + ', '.join(sorted(kinds)) + ')',
+                      sorted(new_hosts) if kinds == {'new-host'} else ())
 
 
 def inbox_lines(suggestions, date, known):

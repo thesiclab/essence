@@ -29,9 +29,10 @@ TEMPLATE = Path(__file__).resolve().parent.parent / 'templates' / 'portrait.md'
 
 
 class StoreError(Exception):
-    def __init__(self, code, message):
+    def __init__(self, code, message, new_hosts=()):
         super().__init__(message)
         self.code = code
+        self.new_hosts = new_hosts  # Only memory.save sets it: the web hosts the person can say yes to.
 
 
 def unsafe(path=None, reason=None):

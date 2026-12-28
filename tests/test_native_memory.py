@@ -234,6 +234,18 @@ class Memory(unittest.TestCase):
         self.write('landscapes/links.md', '# Links\n\nhttps://docs.example/\n')
         self.save('stroke:read', create=STROKE + 'See https://docs.example/pump\n')  # A host the store knows.
 
+    def test_a_new_web_host_needs_the_persons_yes(self):
+        text = STROKE + 'See https://Docs.example:8080/pump and https://other.example/x\n'
+        args = dict(id='stroke:read', reason='The person asked for it.', create=text)
+        self.assertEqual(self.call('memory.save', **args)['error'], {
+            'code': 'refused', 'message': 'Nothing was saved: scan: added text looks planted (new-host).',
+            'newHosts': ['docs.example', 'other.example']})
+        self.assertEqual(self.call('memory.save', **args, allowHosts=['docs.example'])['error']['newHosts'],
+                         ['other.example'])
+        self.assertFalse((self.root / 'strokes/read.md').exists())
+        self.save('stroke:read', create=text, allowHosts=['docs.example', 'other.example'])
+        self.assertEqual((self.root / 'strokes/read.md').read_text(), text)
+
     def test_an_interrupted_save_is_rolled_back(self):
         self.with_side_files()
         self.write('strokes/water.md', STROKE)

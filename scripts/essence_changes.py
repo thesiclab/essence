@@ -3,6 +3,7 @@ from contextlib import contextmanager, nullcontext
 import datetime
 import json
 import os
+import re
 import uuid
 
 import essence_cards as cards
@@ -14,6 +15,7 @@ import essence_proposal_schema as schema
 from essence_store import StoreError, fd_at, open_store, require_native, unsafe
 
 INBOX = 'synthesis-inbox.md'
+HOST = re.compile(r'[a-z0-9-][a-z0-9.-]{0,252}\Z')  # As the scan names a web host: lower case, without the port.
 PREVIEW = 16_384  # Characters of one text in the undo preview of a save: a history file may exceed the wire limit.
 
 
@@ -296,7 +298,7 @@ def remember(args):
     return {'saved': saved, 'refused': refused, **({'unsaved': unsaved} if unsaved else {})}
 
 
-def save_outcome(root, document, form, value):
+def save_outcome(root, document, form, value, allowed):
     """(snapshot, outcome) of one memory.save. Raises Refused or a conflict before anything is written."""
     import essence_content as content
     kind, _, slug = document.partition(':')
@@ -310,7 +312,7 @@ def save_outcome(root, document, form, value):
         texts = {document: snapshot.landscapes[slug], **snapshot.files}
         return snapshot, learning.Outcome({k: (text, None) for k, text in texts.items() if snapshot.identities[k]},
                                           [], [], None)
-    known, page = proposal.known_texts(root), kind == 'landscape'
+    known, page = proposal.known_texts(root) + ['https://' + host for host in allowed], kind == 'landscape'
     if form == 'create':
         text = value if value.endswith('\n') else value + '\n'
         changes = {document: (None, cards.dated('', text, cards.now()) if page else text)}
@@ -325,7 +327,7 @@ def save_outcome(root, document, form, value):
 
 def save(args):
     """Create, change or remove one document in one journal transaction. history.undo takes its transactionId.
-    The engine cannot ask the person: the host gets their yes before it sends remove."""
+    The engine cannot ask the person: the host gets their yes before it sends remove or allowHosts."""
     document = args['id']
     if (not isinstance(document, str) or not journal.PLACED.fullmatch(document)
             or document.partition(':')[0] not in journal.SAVED or document == learning.NEW):
@@ -347,12 +349,19 @@ def save(args):
         schema.fields(value, ('old', 'new'))
         old, new = value['old'], value['new']
         schema.require(isinstance(old, str) and isinstance(new, str) and old and old != new and '\x00' not in new)
+    allowed = args.get('allowHosts', [])
+    if 'allowHosts' in args:
+        schema.require(not document.startswith('landscape:') and isinstance(allowed, list) and allowed
+                       and all(isinstance(host, str) and HOST.fullmatch(host) for host in allowed))
     with transaction(args) as (root, db, identity, _):
         names = History(db, identity).names
         try:
-            snapshot, outcome = save_outcome(root, document, form, value)
+            snapshot, outcome = save_outcome(root, document, form, value, allowed)
         except learning.Refused as refused:
-            raise StoreError('refused', f'Nothing was saved: {refused.reason}.') from None
+            # Name the hosts only when a yes to all of them would let this save through.
+            ask = not document.startswith('landscape:') and all(map(HOST.fullmatch, refused.new_hosts))
+            raise StoreError('refused', f'Nothing was saved: {refused.reason}.',
+                             refused.new_hosts if ask else ()) from None
         event = dict(kind='edit', transactionId=opaque(), documentId=document, reason=args['reason'])
         with (nullcontext(db) if db is not None else journal.state(root, True)) as dest:
             journal.commit(root, dest, identity, names, event, *landing(root, snapshot, outcome))
@@ -541,7 +550,7 @@ OPERATIONS = {
     'proposal.recover': operation(recover),
     'learning.remember': operation(remember, ('entries',), ('cards', 'actionLandscape')),
     'learning.pendingFacts': operation(lambda a: pending_list(a), ('profileId',)),
-    'memory.save': operation(save, ('id', 'reason'), ('create', 'replace', 'remove')),
+    'memory.save': operation(save, ('id', 'reason'), ('create', 'replace', 'remove', 'allowHosts')),
     'history.list': operation(lambda a: listing(a, True), ('profileId',), (*PAGE, 'saves')),
     'history.previewUndo': operation(lambda a: undo(a, True), TID),
     'history.undo': operation(lambda a: undo(a, False), TID),
