@@ -34,7 +34,7 @@ function decode(s) {
 function parse(html) {
   const root = { tag: '#root', attrs: {}, children: [] };
   const stack = [root];
-  const re = /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s"'>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)|</g;
+  const re = /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s"'>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>][^\s>]*))?)*)\s*(\/?)>|([^<]+)|</g;
   let m;
   while ((m = re.exec(html))) {
     const top = stack[stack.length - 1];
@@ -173,7 +173,7 @@ function list(node, ordered, ctx) {
 
 function table(node) {
   const rows = findAll(node, (n) => n.tag === 'tr').map((tr) =>
-    tr.children.filter((c) => c.tag === 'th' || c.tag === 'td').map((c) => clean(c.children.map(inline).join('')).replace(/\|/g, '\\|')),
+    tr.children.filter((c) => c.tag === 'th' || c.tag === 'td').map((c) => clean(c.children.map(inline).join('')).replace(/[\\|]/g, '\\$&')),
   );
   if (!rows.length) return '';
   const width = Math.max(...rows.map((r) => r.length));

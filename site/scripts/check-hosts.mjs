@@ -112,7 +112,7 @@ for (const file of files) {
   }
 
   for (const m of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) cssUrls(file, m[1], '<style>');
-  for (const m of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)) {
+  for (const m of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script[^>]*>/gi)) {
     if (/type\s*=\s*["']?application\/ld\+json/i.test(m[1])) continue;
     for (const u of m[2].matchAll(/(?:https?:)?\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s'"`)]*/gi)) check(file, u[0], 'inline script');
   }
