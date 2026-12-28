@@ -6,4 +6,6 @@ export default defineConfig({
   // One address per page: pages are folders (/privacy/), and the web server redirects /privacy to /privacy/.
   trailingSlash: 'always',
   build: { format: 'directory' },
+  // Keep the spaces between inline elements. Astro 7's default ('jsx') drops them and joins words.
+  compressHTML: true,
 });
