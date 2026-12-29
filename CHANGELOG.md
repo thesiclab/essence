@@ -4,6 +4,12 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [7.1.1] - 2026-12-28
+
+### Fixed
+
+- Learning saves a fact only when it clearly belongs to that exact landscape and will help later. When it is unsure, it leaves the fact out. Tasks and open threads no longer go on a landscape or a card (#174).
+
 ## [7.1.0] - 2026-12-28
 
 ### Added
