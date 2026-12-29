@@ -15,7 +15,7 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ### Fixed
 
-- The scan of new text reads the host a link really opens, also when the link has a user name part or a host with other letters (#146).
+- The scan of new text accepts only plainly written links: `http://` or `https://`, a host of letters, digits, dots and hyphens, and maybe a port. Any other link counts as one to an unknown host (#146).
 
 ## [7.0.0] - 2026-12-28
 

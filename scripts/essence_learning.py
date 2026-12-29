@@ -471,7 +471,7 @@ def check(snapshot, changes, created, known, additions, replaced):
             findings = schema._scan.scan(before or '', after, 'landscape', known)
         kinds.update(f['kind'] for f in findings)
         if findings:
-            new_hosts |= schema._scan.hosts(after).difference(*map(schema._scan.hosts, (before, *known)))
+            new_hosts.update(*schema._scan.new_hosts(before or '', after, known).values())
     if kinds:
         raise Refused('scan: added text looks planted (' + ', '.join(sorted(kinds)) + ')',
                       sorted(new_hosts) if kinds == {'new-host'} else ())

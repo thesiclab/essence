@@ -103,6 +103,8 @@ def remove(args):
         kept = [line for note, line in notes if note['id'] not in gone]
         if len(kept) < len(notes):
             write(root, kept)
+        else:
+            os.fsync(root)  # An earlier remove may have stopped between the swap and its sync.
     return {'removed': len(notes) - len(kept)}
 
 
