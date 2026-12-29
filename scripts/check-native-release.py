@@ -74,6 +74,11 @@ def check(package, version):
         require(preview['changes'][0]['before'] == review['changes'][0]['after'], 'undo preview does not match the edit')
         call('history.undo', transactionId=transaction['transactionId'])
         require(call('browse.read', id=landscape['id'])['baseHash'] == original, 'undo did not restore the landscape')
+        stroke = '# Stroke: Water the pears\n\n1. Wait ten minutes.\n'
+        saved = call('memory.save', id='stroke:water', reason='A release check.', create=stroke)
+        require(call('browse.read', id='stroke:water')['text'] == stroke, 'memory.save did not write the stroke')
+        call('history.undo', transactionId=saved['transactionId'])
+        require(not call('browse.list', kind='stroke')['items'], 'undo did not take the new stroke back')
         portrait = call('browse.read', id='portrait')
         named = call('portrait.setName', name='Alex')
         call('history.undo', transactionId=named['transactionId'])

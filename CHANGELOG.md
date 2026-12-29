@@ -4,6 +4,18 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- `memory.save` creates or changes a landscape, stroke or brush, or removes a landscape with its cards and history (capability `memorySave: 1`). Each save is one transaction, and `history.undo` restores the exact bytes (#146).
+  - `history.list` shows saves with the new argument `saves: true`. Without it the reply is as before.
+  - The engine cannot ask the person, so a host must get their yes before it removes a landscape.
+  - A stroke or brush with a link to a new web host is refused, and the refusal lists the new hosts in `newHosts`. After the person's yes, the host sends them in `allowHosts`. Everything else the scan finds stays refused.
+  - Once a store holds a save, Essence 7.0.0 and older can still read it and edit the portrait, but they refuse its change history with `unsafe_store`. They can no longer learn or undo there, also after the save is undone. Restart every open session at the update.
+
+### Fixed
+
+- The scan of new text accepts only plainly written links: `http://` or `https://`, a host of letters, digits, dots and hyphens, and maybe a port. Any other link counts as one to an unknown host (#146).
+
 ## [7.0.0] - 2026-12-28
 
 ### Changed

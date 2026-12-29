@@ -35,9 +35,9 @@
     "proposal.review": "path, proposalId -> proposalId, status, source, model, changes (each shaped like reviewDeltaExample)",
     "proposal.reject": "path, proposalId -> proposalId, status",
     "proposal.recover": "path -> recovered (true only when an interrupted transaction was restored)",
-    "history.list": "path, profileId, optional offset and limit -> items, nextOffset; items also contain kind and transactionId",
+    "history.list": "path, profileId, optional offset and limit -> items, nextOffset; items also contain kind and transactionId. Optional saves: true (capability memorySave: 1) adds the items of memory.save, see content.json",
     "history.previewUndo": "path, transactionId -> transactionId, changes (before and after reversed); conflict on later edits",
-    "history.undo": "path, transactionId -> transactionId (the new transaction), undoOf (the reverted transaction). Also takes the transactionId that browse.edit returns for the portrait, and portrait.setName"
+    "history.undo": "path, transactionId -> transactionId (the new transaction), undoOf (the reverted transaction). Also takes the transactionId that browse.edit returns for the portrait, and those of portrait.setName and memory.save"
   },
   "fixtures": [
     {

@@ -16,9 +16,12 @@ EVENT = re.compile(r'event-[0-9]{16}\.json\Z')
 HASH = re.compile(r'[0-9a-f]{64}\Z')
 # 'digest' is only for records of Essence 4.0.0 and earlier: reading them and restoring an interrupted one.
 FILES = {'portrait': (DOCUMENT, MAX_PORTRAIT), 'digest': (DIGEST, 256)}
-# Learning may also change landscapes, their cards and their history: one file kind per file.
-LANDSCAPE = re.compile(r'(landscape|cards|history):([a-zA-Z0-9][a-zA-Z0-9_-]{0,119})\Z')
-PLACES = {'landscape': ('landscapes', 256_000), 'cards': ('cards', 256_000), 'history': ('history', 4 * 1024 * 1024)}
+# Learning may also change landscapes, their cards and their history, and memory.save strokes and brushes:
+# one file kind per file.
+PLACED = re.compile(r'(landscape|cards|history|stroke|brush):([a-zA-Z0-9][a-zA-Z0-9_-]{0,119})\Z')
+PLACES = {'landscape': ('landscapes', 256_000), 'cards': ('cards', 256_000), 'history': ('history', 4 * 1024 * 1024),
+          'stroke': ('strokes', 128_000), 'brush': ('brushes', 128_000)}
+SAVED = ('landscape', 'stroke', 'brush')  # What memory.save changes.
 MAX_EVENT = 131072
 
 
@@ -26,7 +29,7 @@ def where(kind):
     """(folder or None for the store root, file name, size limit) of a journaled file kind."""
     if kind in FILES:
         return None, *FILES[kind]
-    match = LANDSCAPE.fullmatch(kind) if isinstance(kind, str) else None
+    match = PLACED.fullmatch(kind) if isinstance(kind, str) else None
     if not match:
         unsafe()
     folder, limit = PLACES[match[1]]
@@ -146,13 +149,36 @@ def identity_at(folder, name, kind):
 
 
 def live_identity(root, kind):
-    with parent(root, kind) as (folder, name):
-        return identity_at(folder, name, kind)
+    try:
+        with parent(root, kind) as (folder, name):
+            return identity_at(folder, name, kind)
+    except FileNotFoundError:
+        return None  # The folder itself is missing, for example because git keeps no empty folder.
+
+
+def make_folder(root, kind):
+    try:
+        mkdir_at(root, where(kind)[0])
+        os.fsync(root)
+    except FileExistsError:
+        pass
 
 
 def check_roots(root, expected):
     for kind, version in expected.items():
         check_identity(live_identity(root, kind), version)
+
+
+def edits_only(event):
+    """An edit changes the portrait alone. A memory.save also names its document: that file, and for a landscape
+    its cards and history."""
+    files = event['files'].keys()
+    if 'documentId' not in event:
+        return files - {'digest'} == {'portrait'}
+    document = event['documentId']
+    kind, _, slug = document.partition(':')
+    sides = {'cards:' + slug, 'history:' + slug} if kind == 'landscape' else set()
+    return kind in SAVED and isinstance(event['reason'], str) and document in files and files <= {document} | sides
 
 
 def read_event(db, name, identity, optional=False):
@@ -169,11 +195,11 @@ def read_event(db, name, identity, optional=False):
                 not EVENT.fullmatch(event['file']) or (name != JOURNAL and event['file'] != name) or
                 event['kind'] not in ('record', 'approve', 'reject', 'undo', 'edit') or
                 not isinstance(event['files'], dict) or
-                any(k not in FILES and not LANDSCAPE.fullmatch(k) for k in event['files']) or
+                any(k not in FILES and not PLACED.fullmatch(k) for k in event['files']) or
                 'digest' in event['files'] and 'portrait' not in event['files']):
             unsafe()
         if ((event['kind'] != 'edit' and not re.fullmatch('[0-9a-f]{32}', event['proposalId'])) or
-                (event['kind'] == 'edit' and ('proposalId' in event or event['files'].keys() - {'digest'} != {'portrait'})) or
+                (event['kind'] == 'edit' and ('proposalId' in event or not edits_only(event))) or
                 event['kind'] != 'record' and not re.fullmatch('[0-9a-f]{32}', event['transactionId']) or
                 event['images'].keys() != event['files'].keys()):
             unsafe()
@@ -205,7 +231,11 @@ def stage(root, db, event, kind, expected, raw):
     held = slot(event, kind)
     # The copy already has its final mode and ACL, so a crash never leaves another policy on the
     # live file. Until the exchange, the owner-only state folder keeps everyone else out.
-    if expected is None:
+    if expected is None and 'undoOf' in event:
+        # A removed file comes back with the mode and ACL of the original, which the journal kept.
+        with fd_at(db, slot(dict(event, transactionId=event['undoOf']), kind), os.O_RDONLY) as src:
+            new_file(db, held, raw, src)
+    elif expected is None:
         new_file(db, held, raw)
     else:
         with parent(root, kind) as (folder, name), fd_at(folder, name, os.O_RDONLY) as src:

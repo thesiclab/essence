@@ -3,6 +3,7 @@ from contextlib import contextmanager, nullcontext
 import datetime
 import json
 import os
+import re
 import uuid
 
 import essence_cards as cards
@@ -11,9 +12,11 @@ import essence_journal as journal
 import essence_learning as learning
 import essence_proposal as proposal
 import essence_proposal_schema as schema
-from essence_store import StoreError, fd_at, mkdir_at, open_store, require_native, unsafe
+from essence_store import StoreError, fd_at, open_store, require_native, unsafe
 
 INBOX = 'synthesis-inbox.md'
+HOST = re.compile(r'[a-z0-9-][a-z0-9.-]{0,252}\Z')  # As the scan names a web host: lower case, without the port.
+PREVIEW = 16_384  # Characters of one text in the undo preview of a save: a history file may exceed the wire limit.
 
 
 def conflict(message):
@@ -38,7 +41,7 @@ class History:
         self.proposals = {}
         self.latest = {}
         self.decisions = {}
-        self.edits = {}  # Portrait edits: browse.edit, portrait.setName and the undo of one.
+        self.edits = {}  # browse.edit of the portrait, portrait.setName, memory.save and the undo of one.
         self.undone = set()
         self.last_writer = {}
         try:
@@ -49,7 +52,8 @@ class History:
                     for target in event['files']:
                         self.last_writer[target] = event['transactionId']
                     self.edits[event['transactionId']] = event
-                    continue  # manual portrait edits are not learned proposals
+                    self.undone.add(event.get('undoOf'))
+                    continue  # direct edits are not learned proposals
                 pid, kind = event['proposalId'], event['kind']
                 if kind == 'record':
                     schema.require(pid not in self.proposals and not event['files']
@@ -147,14 +151,23 @@ def changes(r, reverse=False):
             for e in r['edits']]
 
 
-def edited(before, after):
-    """The lines a portrait edit changes, from the first to the last one that differs."""
-    a, b = (data.decode().splitlines(keepends=True) for data in (before, after))
-    while a and b and a[0] == b[0]:
-        del a[0], b[0]
+def edited(before, after, document='portrait', reason='Edited directly.'):
+    """The lines an edit changes, from the first to the last one that differs. An absent file has none."""
+    a, b = ((data or b'').decode().splitlines(keepends=True) for data in (before, after))
+    same = next((n for n, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    del a[:same], b[:same]
     while a and b and a[-1] == b[-1]:
         del a[-1], b[-1]
-    return [{'documentId': 'portrait', 'reason': 'Edited directly.', 'before': ''.join(a), 'after': ''.join(b)}]
+    return {'documentId': document, 'reason': reason, 'before': ''.join(a), 'after': ''.join(b)}
+
+
+def reverse_changes(tx, files):
+    """What the undo of a direct edit changes, for its preview."""
+    if 'documentId' not in tx:
+        return [edited(*files['portrait'])]
+    items = [edited(*pair, document, tx['reason']) for document, pair in files.items()]
+    return [dict(item, before=item['before'][:PREVIEW], after=item['after'][:PREVIEW],
+                 truncated=max(len(item['before']), len(item['after'])) > PREVIEW) for item in items]
 
 
 def write_inbox(root, suggestions, known):
@@ -185,15 +198,11 @@ def landing(root, snapshot, outcome):
     """The files an outcome changes, as (before, after) bytes, and the file identities they replace."""
     files, expected = {}, {}
     for document, (before, after) in outcome.changes.items():
-        data = after.encode()
+        data = None if after is None else after.encode()
         files[document] = (None if before is None else before.encode(), data)
         expected[document] = snapshot.identities.get(document)
         if before is None:
-            try:
-                mkdir_at(root, journal.where(document)[0])
-                os.fsync(root)
-            except FileExistsError:
-                pass
+            journal.make_folder(root, document)
     return files, expected
 
 
@@ -289,6 +298,76 @@ def remember(args):
     return {'saved': saved, 'refused': refused, **({'unsaved': unsaved} if unsaved else {})}
 
 
+def save_outcome(root, document, form, value, allowed):
+    """(snapshot, outcome) of one memory.save. Raises Refused or a conflict before anything is written."""
+    import essence_content as content
+    kind, _, slug = document.partition(':')
+    exists = document in content.ids(root, kind)
+    if exists == (form == 'create'):
+        conflict('A document with that ID already exists.' if exists else 'No document has that ID.')
+    # Not a learning run: no source and no model, only the documents.
+    snapshot = proposal.base(root, {'source': None, 'model': None, 'cards': True},
+                             [] if form == 'create' else [[document, None]])
+    if form == 'remove':
+        texts = {document: snapshot.landscapes[slug], **snapshot.files}
+        return snapshot, learning.Outcome({k: (text, None) for k, text in texts.items() if snapshot.identities[k]},
+                                          [], [], None)
+    known, page = proposal.known_texts(root) + ['https://' + host for host in allowed], kind == 'landscape'
+    if form == 'create':
+        text = value if value.endswith('\n') else value + '\n'
+        changes = {document: (None, cards.dated('', text, cards.now()) if page else text)}
+        learning.check(snapshot, changes, document if page else None, known, {}, ())
+        return snapshot, learning.Outcome(changes, [], [], document)
+    snapshot.cards = page  # Only a landscape has dates and a history file.
+    outcome = learning.render(snapshot, [{'documentId': document, 'replace': value}], known)
+    if outcome.skipped:
+        raise learning.Refused(outcome.skipped[0]['reason'])
+    return snapshot, outcome
+
+
+def save(args):
+    """Create, change or remove one document in one journal transaction. history.undo takes its transactionId.
+    The engine cannot ask the person: the host gets their yes before it sends remove or allowHosts."""
+    document = args['id']
+    if (not isinstance(document, str) or not journal.PLACED.fullmatch(document)
+            or document.partition(':')[0] not in journal.SAVED or document == learning.NEW):
+        raise StoreError('invalid_request', 'Send the ID of a landscape, stroke or brush. landscape:new is reserved.')
+    try:
+        schema.prose(args['reason'], 192)
+    except schema.Invalid:
+        raise StoreError('invalid_request', 'Send a short reason in plain words: at most 192 bytes, without code, '
+                         'paths, file names or links.') from None
+    forms = [form for form in ('create', 'replace', 'remove') if form in args]
+    schema.require(len(forms) == 1)
+    form, value = forms[0], args[forms[0]]
+    if form == 'remove':
+        schema.require(value is True and document.startswith('landscape:'))
+    elif form == 'create':
+        schema.require(isinstance(value, str) and value.strip() and '\x00' not in value)
+        schema.encoded(value)
+    else:
+        schema.fields(value, ('old', 'new'))
+        old, new = value['old'], value['new']
+        schema.require(isinstance(old, str) and isinstance(new, str) and old and old != new and '\x00' not in new)
+    allowed = args.get('allowHosts', [])
+    if 'allowHosts' in args:
+        schema.require(not document.startswith('landscape:') and isinstance(allowed, list) and allowed
+                       and all(isinstance(host, str) and HOST.fullmatch(host) for host in allowed))
+    with transaction(args) as (root, db, identity, _):
+        names = History(db, identity).names
+        try:
+            snapshot, outcome = save_outcome(root, document, form, value, allowed)
+        except learning.Refused as refused:
+            # Name the hosts only when a yes to all of them would let this save through.
+            ask = not document.startswith('landscape:') and all(map(HOST.fullmatch, refused.new_hosts))
+            raise StoreError('refused', f'Nothing was saved: {refused.reason}.',
+                             refused.new_hosts if ask else ()) from None
+        event = dict(kind='edit', transactionId=opaque(), documentId=document, reason=args['reason'])
+        with (nullcontext(db) if db is not None else journal.state(root, True)) as dest:
+            journal.commit(root, dest, identity, names, event, *landing(root, snapshot, outcome))
+        return {'id': document, 'transactionId': event['transactionId']}
+
+
 def record(args):
     with proposal.errors():
         schema.fields(args, (*proposal.COMMON, 'snapshotId', 'output'),
@@ -379,25 +458,38 @@ def decide(args, kind):
         return {'proposalId': r['proposalId'], 'status': terminal}
 
 
+def saved(row, undone):
+    """One memory.save in history.list."""
+    before, after = row['files'][row['documentId']]
+    return {'kind': 'create' if before is None else 'remove' if after is None else 'replace',
+            'transactionId': row['transactionId'], 'id': row['documentId'], 'reason': row['reason'],
+            'undone': row['transactionId'] in undone}
+
+
 def listing(args, audit):
+    schema.require(type(args.get('saves', False)) is bool)
     with transaction(args) as (_, db, identity, _):
         offset, limit = args.get('offset', 0), args.get('limit', 20)
         schema.require(type(offset) is int and offset >= 0 and type(limit) is int and 1 <= limit <= 50)
         schema.ident(args['profileId'])
         h = History(db, identity)
-        rows = h.decisions.values() if audit else h.proposals.values()
+        rows = list((h.decisions if audit else h.proposals).values())
+        if args.get('saves'):
+            # A save belongs to the store, not to a profile. Its undo shows as undone.
+            rows += [e for e in h.edits.values() if 'documentId' in e and 'undoOf' not in e]
+            rows.sort(key=lambda row: row['file'])
         page, skipped = [], 0
         for row in reversed(rows):
-            r = h.proposals[row['proposalId']]
-            if r['source']['profileId'] != args['profileId']:
+            r = None if 'documentId' in row else h.proposals[row['proposalId']]
+            if r and r['source']['profileId'] != args['profileId']:
                 continue
             if skipped < offset:
                 skipped += 1
                 continue
             if len(page) == limit:
                 return {'items': page, 'nextOffset': offset+limit}
-            item = summary(r)
-            if audit:
+            item = summary(r) if r else saved(row, h.undone)
+            if audit and r:
                 item.update(kind=row['kind'], transactionId=row['transactionId'])
             page.append(item)
         return {'items': page, 'nextOffset': None}
@@ -408,7 +500,9 @@ def undo(args, preview):
         h = History(db, identity)
         tx = h.lookup({**h.decisions, **h.edits}, args['transactionId'])
         edit = tx['kind'] == 'edit'
-        if tx['kind'] not in ('approve', 'edit') or not tx['files'] or tx['transactionId'] in h.undone:
+        save = {k: tx[k] for k in ('documentId', 'reason') if edit and k in tx}
+        if (tx['kind'] not in ('approve', 'edit') or not tx['files'] or tx['transactionId'] in h.undone
+                or save and 'undoOf' in tx):
             conflict('This transaction has no changes available to undo.')
         # Records of Essence 4.0.0 and earlier also hold the checksum file. Undo leaves that file as it is.
         kinds = [k for k in tx['files'] if k != 'digest']
@@ -424,8 +518,11 @@ def undo(args, preview):
             files[kind] = (after, before)
         if preview:
             return {'transactionId': args['transactionId'],
-                    'changes': edited(*files['portrait']) if edit else changes(h.proposals[tx['proposalId']], True)}
-        event = dict(kind='edit', transactionId=opaque(), undoOf=tx['transactionId']) if edit else dict(
+                    'changes': reverse_changes(tx, files) if edit else changes(h.proposals[tx['proposalId']], True)}
+        for kind, (now, _) in files.items():
+            if now is None:
+                journal.make_folder(root, kind)
+        event = dict(kind='edit', transactionId=opaque(), undoOf=tx['transactionId'], **save) if edit else dict(
             kind='undo', transactionId=opaque(), proposalId=tx['proposalId'], undoOf=tx['transactionId'])
         journal.commit(root, db, identity, h.names, event, files, expected)
         return {k: event[k] for k in ('transactionId', 'undoOf')}
@@ -453,8 +550,9 @@ OPERATIONS = {
     'proposal.recover': operation(recover),
     'learning.remember': operation(remember, ('entries',), ('cards', 'actionLandscape')),
     'learning.pendingFacts': operation(lambda a: pending_list(a), ('profileId',)),
-    'history.list': operation(lambda a: listing(a, True), ('profileId',), PAGE),
+    'memory.save': operation(save, ('id', 'reason'), ('create', 'replace', 'remove', 'allowHosts')),
+    'history.list': operation(lambda a: listing(a, True), ('profileId',), (*PAGE, 'saves')),
     'history.previewUndo': operation(lambda a: undo(a, True), TID),
     'history.undo': operation(lambda a: undo(a, False), TID),
 }
-CAPABILITIES = {'proposal': 1, 'history': 1}
+CAPABILITIES = {'proposal': 1, 'history': 1, 'memorySave': 1}

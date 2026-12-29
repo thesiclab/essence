@@ -94,7 +94,7 @@ def reply(raw):
 
 
 def dispatch(raw):
-    rid = None
+    rid, extra = None, {}
     try:
         if len(raw) > LIMIT:
             invalid()
@@ -122,12 +122,13 @@ def dispatch(raw):
         return {'v': 1, 'id': rid, 'ok': True, 'result': result}
     except store.StoreError as exc:
         code, message = exc.code, str(exc)
+        extra = {'newHosts': exc.new_hosts} if exc.new_hosts else {}
     except OSError as exc:
         if exc.errno in (errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP):
             code, message = 'unavailable', 'This filesystem lacks a required native store operation.'
         else:
             code, message = 'io_error', 'Could not access the selected store. Check the path and permissions.'
-    return {'v': 1, 'id': rid, 'ok': False, 'error': {'code': code, 'message': message}}
+    return {'v': 1, 'id': rid, 'ok': False, 'error': {'code': code, 'message': message, **extra}}
 
 
 def main():
