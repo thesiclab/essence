@@ -39,6 +39,7 @@
     "scripts/essence_pages.py",
     "scripts/essence_ranking.py",
     "scripts/essence_sketch.py",
+    "scripts/essence_scrapbook.py",
     "scripts/essence_checks.py",
     "scripts/essence_facts.py",
     "scripts/essence_hooks.py",
