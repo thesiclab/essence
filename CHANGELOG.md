@@ -4,6 +4,8 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-28
+
 ### Added
 
 - `memory.save` creates or changes a landscape, stroke or brush, or removes a landscape with its cards and history (capability `memorySave: 1`). Each save is one transaction, and `history.undo` restores the exact bytes (#146).
