@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 from pathlib import Path
@@ -216,6 +217,102 @@ class NativeContent(unittest.TestCase):
             with self.subTest(sketchBytes=room):
                 r = self.ok('context.select', event='start', sketchBytes=room)
                 self.assertEqual(r['items'][-1], dict(id=month, text=expected, omitted=omitted))
+
+    def test_human_edit_changes_the_selected_page_only_and_undo_restores_exact_bytes(self):
+        self.assertEqual(protocol.call('describe', {})['result']['capabilities']['humanEdit'], 1)
+        before = '# Twin\r\n\tSame.\r\n\tSame.\r\n'
+        after = '# Twin\r\n\tSame.\r\n\tNew.\r\n'
+        active = self.ok('sketch.append', text='Synthetic page.')['id'].split(':')[1]
+        for kind, folder, slug, twin in (('landscape', 'landscapes', 'alpha', 'beta'),
+                                          ('stroke', 'strokes', 'alpha', 'beta'),
+                                          ('month', 'sketchbook', active, '1999-01')):
+            with self.subTest(kind=kind):
+                document, other = kind + ':' + slug, kind + ':' + twin
+                path = self.store / folder / (slug + '.md')
+                peer = self.store / folder / (twin + '.md')
+                for member in (path, peer):
+                    member.write_bytes(before.encode())
+                    member.chmod(0o600)
+                head = self.ok('browse.read', id=document, human=True)['baseHash']
+                form = dict(human=True, baseHash=head, text=after)
+                self.assertEqual(self.request('browse.edit', id=other, **form)['error']['code'], 'conflict')
+                result = self.ok('browse.edit', id=document, **form)
+                self.assertEqual(result.keys(), {'id', 'baseHash'})
+                self.assertEqual(result['baseHash'], self.ok('browse.read', id=document, human=True)['baseHash'])
+                self.assertEqual(self.request('browse.edit', id=document, **form)['error']['code'], 'conflict')
+                self.assertEqual((path.read_bytes(), peer.read_bytes()), (after.encode(), before.encode()))
+                self.ok('browse.edit', id=document, human=True, baseHash=result['baseHash'], text=before)
+                self.assertEqual(self.ok('history.list', profileId='demo', saves=True)['items'], [])
+                self.assertEqual((path.read_bytes(), peer.read_bytes()), (before.encode(), before.encode()))
+
+    def test_human_edit_refuses_a_later_write_before_undo(self):
+        document = self.ok('sketch.append', text='First fixture entry.')['id']
+        head = self.ok('browse.read', id=document, human=True)
+        saved = self.ok('browse.edit', id=document, human=True, baseHash=head['baseHash'], text='Edited entry.\n')
+        self.ok('sketch.append', text='Concurrent fixture entry.')
+        newer = self.ok('browse.read', id=document)
+        def undo():
+            return self.request('browse.edit', id=document, human=True, baseHash=saved['baseHash'], text=head['text'])
+        self.assertEqual(undo()['error']['code'], 'conflict')
+        self.assertEqual(self.ok('browse.read', id=document), newer)
+
+        # A second writer replacing the page with byte-identical content still invalidates Undo.
+        latest = self.ok('browse.read', id=document, human=True)
+        self.ok('browse.edit', id=document, human=True, baseHash=latest['baseHash'], text='Edited entry.\n')
+        self.assertEqual(undo()['error']['code'], 'conflict')
+
+    def test_human_month_shares_legacy_note_lock_before_save_and_undo(self):
+        doc = self.ok('sketch.append', text='Initial page.')['id']
+        book = self.store / 'sketchbook'
+        page = book / (doc.split(':')[1] + '.md')
+        (book / 'current.md').symlink_to(page.name)
+        head = self.ok('browse.read', id=doc, human=True)
+        def edit(base, text):
+            return self.request('browse.edit', id=doc, human=True, baseHash=base, text=text)
+        for action in ('save', 'undo'):
+            guard = head['baseHash'] if action == 'save' else saved['baseHash']
+            before = page.read_bytes()
+            with (book / '.lock').open('r+') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                with (book / 'current.md').open('ab') as note:
+                    attempted = edit(guard, 'Draft.' if action == 'save' else head['text'])
+                    self.assertEqual(attempted['error']['message'], 'Store is busy. Try again when the current operation finishes.')
+                    self.assertEqual(page.read_bytes(), before)
+                    note.write(b'- A legacy note.\n')
+            self.assertEqual(edit(guard, 'Stale.')['error']['code'], 'conflict')
+            self.assertEqual(page.read_bytes(), before + b'- A legacy note.\n')
+            if action == 'save':
+                head = self.ok('browse.read', id=doc, human=True)
+                saved = self.ok('browse.edit', id=doc, human=True, baseHash=head['baseHash'], text=head['text'] + 'Draft.')
+
+    def test_human_month_rechecks_active_rotation_even_if_the_old_file_has_not_changed(self):
+        doc = self.ok('sketch.append', text='Initial page.')['id']
+        book = self.store / 'sketchbook'
+        head = self.ok('browse.read', id=doc, human=True)
+        saved = self.ok('browse.edit', id=doc, human=True, baseHash=head['baseHash'], text='Saved page.')
+        pending = self.ok('browse.read', id=doc, human=True)
+        rotated = doc + '-01'
+        (book / (rotated.split(':')[1] + '.md')).write_text('New active page.')
+        self.assertEqual(self.ok('browse.list', kind='month')['activeMonth'], rotated)
+        self.assertEqual(self.ok('browse.read', id=rotated, human=True)['text'], 'New active page.')
+        for revision, draft in ((saved['baseHash'], head['text']), (pending['baseHash'], 'Unsaved draft.')):
+            self.assertEqual(self.request('browse.edit', id=doc, human=True, baseHash=revision, text=draft)['error']['code'], 'conflict')
+        self.assertEqual(self.request('browse.read', id=doc, human=True)['error']['code'], 'conflict')
+        self.assertEqual(self.ok('browse.read', id=doc)['text'], 'Saved page.')
+        self.assertEqual(self.ok('browse.read', id=rotated)['text'], 'New active page.')
+
+    def test_human_edit_requires_editable_page_and_writable_file(self):
+        row = self.landscape('orchard', 'pear')
+        path = self.store / 'landscapes/orchard.md'
+        before = path.read_bytes()
+        path.chmod(0o400)
+        head = self.ok('browse.read', id=row['id'], human=True)
+        self.assertEqual(self.request('browse.edit', id=row['id'], baseHash=head['baseHash'], human=True,
+                                      text='Draft.')['error']['code'], 'unsafe_store')
+        self.assertEqual(path.read_bytes(), before)
+        for target in ('portrait', 'stories', 'brush:fixture', 'month:current'):
+            for op, args in (('browse.read', {}), ('browse.edit', dict(text='No.', baseHash=head['baseHash']))):
+                self.assertEqual(self.request(op, id=target, human=True, **args)['error']['code'], 'invalid_request')
 
     def test_stale_manual_edit_preserves_newer_text(self):
         row = self.landscape('orchard', 'pear')

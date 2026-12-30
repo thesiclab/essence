@@ -1,5 +1,5 @@
 """Browsable memory and bounded context. Only logical document IDs reach the filesystem."""
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 import hashlib
 from itertools import islice
 import os
@@ -12,6 +12,7 @@ import unicodedata
 import essence_cards as cards
 import essence_pages as pages
 import essence_ranking as ranking
+import essence_sketch as sketch
 import essence_store as store
 from essence_pages import SLUG, TRIGGER_LINE
 from essence_platform import exchange
@@ -27,7 +28,7 @@ SINGLE = {'portrait': 'portrait.md', 'stories': 'stories.md'}
 PAGE = 16_384
 TEMPLATES = Path(__file__).resolve().parents[1] / 'templates'
 CAPABILITIES = {'browse': 1, 'context': 1, 'recentSketches': 1, 'localSearch': 1, 'sectionRead': 1, 'cards': 1,
-                'landscapeList': 1, 'landscapeShortlist': 1, 'stories': 1, 'userName': 1}
+                'landscapeList': 1, 'landscapeShortlist': 1, 'stories': 1, 'userName': 1, 'humanEdit': 1}
 # A landscape page up to this many characters is handed over whole; of a longer one, only the start.
 WHOLE_PAGE, PAGE_START, BEST_CARDS = 10_000, 3_072, 5
 
@@ -199,7 +200,12 @@ def browse_list(a):
         all_ids = [item for k in ([kind] if kind else FOLDERS) for item in ids(root, k)]
         page = all_ids[start:start + 32]
         fallback = old_index(decoded(read_bytes(root, 'portrait'))) if any(i.startswith('landscape:') for i in page) else {}
-        return {'items': [info(root, i, fallback) for i in page],
+        selection = {}
+        if kind == 'month':
+            latest = max((i.removeprefix('month:') for i in all_ids), default='')
+            active = sketch.active_month(latest, sketch.clock()[0].strftime('%Y-%m'))
+            selection['activeMonth'] = 'month:' + active if active else None
+        return {**selection, 'items': [info(root, i, fallback) for i in page],
                 'nextCursor': start + len(page) if start + len(page) < len(all_ids) else None}
 
 
@@ -284,9 +290,31 @@ def aged(data, start, size):
     return cards.aged(decoded(data), cards.now(), lo, lo + len(decoded(data[start:start + size])))
 
 
+def human_revision(root, identifier, base, st):
+    # A newer inode or in-place write of the same bytes is not the revision the person saw.
+    return edit_base(root, identifier, f'{base}:{st.st_dev}:{st.st_ino}:{st.st_ctime_ns}')
+
+
+def human_kind(a, kind):
+    """Opt-in only: never route Identity, a filtered view, or a legacy trigger edit here."""
+    if 'human' not in a:
+        return False
+    if (a['human'] is not True or kind not in ('landscape', 'stroke', 'month')
+            or any(k in a for k in ('query', 'section', 'ages', 'triggers'))):
+        invalid()
+    return True
+
+
+def require_active_month(book, leaf):
+    active = sketch.active_month(sketch.latest_month(book), sketch.clock()[0].strftime('%Y-%m'))
+    if active != leaf[:-3]:
+        store.conflict('The active sketchbook changed. Reopen Memory before editing.')
+
+
 def browse_read(a):
     identifier = a['id']
     kind, leaf = split_id(identifier)
+    human = human_kind(a, kind)
     query = section = None
     if 'query' in a:
         if kind != 'month' or 'section' in a:
@@ -301,6 +329,8 @@ def browse_read(a):
         invalid()
     ages = ages and kind in ('landscape', 'cards')
     with reading(a['path']) as root, folder(root, kind) as parent, store.fd_at(parent, leaf, os.O_RDONLY) as fd:
+        if human and kind == 'month':
+            require_active_month(parent, leaf)
         initial = store.private_file(fd, LIMIT[kind])
         size = initial.st_size
         def check_snapshot():
@@ -336,6 +366,8 @@ def browse_read(a):
                 stream.seek(start)
                 page = stream.read(PAGE + 1)
         check_snapshot()
+        if human:
+            base = human_revision(root, identifier, base, initial)
         if section is not None:
             # Two headings with the same text: both are returned, each with its line number.
             found = sections(data, section)
@@ -365,7 +397,7 @@ def set_terms(content, values):
     return line + '\n\n' + content
 
 
-def replace_at(parent, leaf, data, expected, db):
+def replace_at(parent, leaf, data, expected, db, limit):
     from essence_journal import check_policy
     # Exchange rather than replace: a lock-free editor's inode is never
     # unlinked. Keep the displaced inode (including later writes to open FDs).
@@ -377,19 +409,19 @@ def replace_at(parent, leaf, data, expected, db):
         # No journal here: the copy needs its final mode and ACL before the exchange.
         with store.fd_at(parent, leaf, os.O_RDONLY) as src:
             store.new_file(db, slot, data, src)
-        staged = image(db, slot, LIMIT['landscape'])[1]
-        current = image(parent, leaf, LIMIT['landscape'])[1]
+        staged = image(db, slot, limit)[1]
+        current = image(parent, leaf, limit)[1]
         if current != expected:
             check_policy(current, expected)
-            store.conflict('Landscape changed before saving. Reopen it.')
+            store.conflict('Document changed before saving. Reopen it.')
         os.fsync(db)
         exchange(parent, leaf, db, slot)
         exchanged = True
         os.fsync(parent)
         os.fsync(db)
-        live = image(parent, leaf, LIMIT['landscape'])[1]
+        live = image(parent, leaf, limit)[1]
         try:
-            displaced = image(db, slot, LIMIT['landscape'])[1]
+            displaced = image(db, slot, limit)[1]
         except (OSError, store.StoreError):
             # A racing replacement may itself be unreadable or a symlink. It
             # is not our expected inode; restore the name without opening it.
@@ -400,9 +432,14 @@ def replace_at(parent, leaf, data, expected, db):
                 os.fsync(parent)
                 os.fsync(db)
                 check_policy(displaced, expected)
-            store.conflict('A concurrent landscape save was retained. Reopen the document.')
+            store.conflict('A concurrent document save was retained. Reopen the document.')
         if live != staged:
-            store.conflict('The landscape changed during publication. Reopen the document.')
+            store.conflict('The document changed during publication. Reopen the document.')
+        # Return only the revision we published, never a subsequent editor's replacement inode.
+        published = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+        if (published.st_dev, published.st_ino, published.st_mtime_ns) != tuple(staged[:3]):
+            store.conflict('The document changed during publication. Reopen the document.')
+        return published
     finally:
         if not exchanged:
             with suppress(FileNotFoundError):
@@ -513,7 +550,8 @@ def set_name(a):
 def browse_edit(a):
     identifier = a['id']
     kind, leaf = split_id(identifier)
-    if kind not in ('portrait', 'landscape') or ('triggers' in a and kind != 'landscape'):
+    human = human_kind(a, kind)
+    if not human and (kind not in ('portrait', 'landscape') or ('triggers' in a and kind != 'landscape')):
         invalid()
     text(a['baseHash'], 64)
     if kind == 'portrait':
@@ -531,18 +569,27 @@ def browse_edit(a):
         return save_portrait(a, change)
     with store.open_store(a['path'], exclusive=True) as root:
         store.require_native(root)
-        with folder(root, kind) as fd:
+        with folder(root, kind) as fd, (sketch.book_lock(fd) if kind == 'month' else nullcontext()):
+            if kind == 'month':
+                require_active_month(fd, leaf)
             before, expected = image(fd, leaf, LIMIT[kind])
             if expected is None:
                 store.conflict('This document no longer exists.')
-            if landscape_state(root, leaf, before)[1] != a['baseHash']:
+            def base(data):
+                return landscape_state(root, leaf, data)[1] if kind == 'landscape' else hashed(data)
+            revision = base(before)
+            if human:
+                revision = human_revision(root, identifier, revision, os.stat(leaf, dir_fd=fd, follow_symlinks=False))
+            if revision != a['baseHash']:
                 store.conflict('This document changed. Open it again before editing.')
             content = set_terms(decoded(before), a['triggers']) if 'triggers' in a else text(a['text'], LIMIT[kind])
             after = text(content, LIMIT[kind]).encode()
             from essence_journal import state
             with state(root, True) as db:
-                replace_at(fd, leaf, after, expected, db)
-            checksum = landscape_state(root, leaf, after)[1]
+                published = replace_at(fd, leaf, after, expected, db, LIMIT[kind])
+            checksum = base(after)
+            if human:
+                checksum = human_revision(root, identifier, checksum, published)
     return {'id': identifier, 'baseHash': checksum}
 
 
@@ -805,7 +852,8 @@ REQUIRED = {'browse.list': {'path'}, 'browse.read': {'path', 'id'}, 'browse.crea
             'browse.edit': {'path', 'id', 'baseHash', 'text'}, 'browse.triggers': {'path', 'id', 'baseHash', 'triggers'},
             'browse.search': {'path', 'query'}, 'portrait.setName': {'path', 'name'},
             'context.select': {'path', 'event'}, 'cards.before': {'path'}}
-OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query', 'section', 'ages'}, 'browse.create': {'triggers'},
+OPTIONAL = {'browse.list': {'kind', 'cursor'}, 'browse.read': {'cursor', 'query', 'section', 'ages', 'human'}, 'browse.edit': {'human'},
+            'browse.create': {'triggers'},
             'browse.search': {'cursor'}, 'context.select': {'query', 'actionLandscape', 'budgetBytes', 'sketchBytes', 'cards',
                                                                        'listBytes', 'shortlist', 'conversation', 'counts', 'landscape'},
             'cards.before': {'before', 'command'}}
