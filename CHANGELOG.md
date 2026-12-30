@@ -4,6 +4,12 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-29
+
+### Added
+
+- Hosts can offer human edits to a landscape, stroke or current sketchbook month and undo the last save while the tab stays open. Saving and undoing refuse stale revisions and leave existing history intact (#177).
+
 ## [7.1.1] - 2026-12-28
 
 ### Fixed
