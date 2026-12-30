@@ -1,4 +1,5 @@
 """Native monthly sketches. Only an existing legacy book needs a current.md link."""
+from contextlib import contextmanager
 import datetime
 import os
 from pathlib import Path
@@ -39,14 +40,39 @@ def _publish(book, dest, make_temp, *, replace=False):
     os.fsync(book)
 
 
+def clock():
+    fmt = runpy.run_path(str(ROTATE))  # packaged formatter, never a script from the store
+    try:
+        return datetime.datetime.now(fmt['zone']()), fmt
+    except fmt['Refused'] as exc:
+        raise store.StoreError('invalid_request', str(exc)) from exc
+
+
+def latest_month(book):
+    return max((n[:-3] for n in store.names_at(book) if store.MONTH.fullmatch(n)), default='')
+
+
+def active_month(latest, month):
+    return latest if latest[:7] == month else None
+
+
+@contextmanager
+def book_lock(book):
+    # Legacy note and rotation take this lock. Native operations take the canonical store lock first.
+    with store.fd_at(book, '.lock', os.O_RDWR | os.O_CREAT) as lockfd:
+        store.private_file(lockfd, store.LIMIT_BYTES)
+        with store.lock(lockfd, True):
+            yield
+
+
 def _append(book, path, meta, text, now, fmt):
     month = now.strftime('%Y-%m')
     current = _current(book, path)
     entry = f"- {fmt['stamp'](now)} {text}\n".encode('utf-8')
-    latest = max((n[:-3] for n in store.names_at(book) if store.MONTH.fullmatch(n)), default='')
+    latest = latest_month(book)
     if latest[:7] > month:
         store.conflict('A newer sketch month already exists. Check the system clock.')
-    if latest[:7] == month:
+    if active_month(latest, month):
         dest = latest + '.md'  # includes early rotations: YYYY-MM-DD.md
     else:
         dest = month + '.md'
@@ -90,20 +116,11 @@ def append(args):
     path = args['path']
     with store.open_store(path, exclusive=True) as root:
         meta = store.require_native(root)
-        fmt = runpy.run_path(str(ROTATE))  # packaged formatter, never a script from the store
-        try:
-            now = datetime.datetime.now(fmt['zone']())
-        except fmt['Refused'] as exc:
-            raise store.StoreError('invalid_request', str(exc)) from exc
+        now, fmt = clock()
         try:
             store.mkdir_at(root, 'sketchbook')
             os.fsync(root)
         except FileExistsError:
             pass
-        with store.fd_at(root, 'sketchbook', os.O_RDONLY | os.O_DIRECTORY) as book:
-            # Legacy note and rotation take this lock. Native operations always
-            # acquire the canonical store lock first, then the sketchbook lock.
-            with store.fd_at(book, '.lock', os.O_RDWR | os.O_CREAT) as lockfd:
-                store.private_file(lockfd, store.LIMIT_BYTES)
-                with store.lock(lockfd, True):
-                    return _append(book, path, meta, text, now, fmt)
+        with store.fd_at(root, 'sketchbook', os.O_RDONLY | os.O_DIRECTORY) as book, book_lock(book):
+            return _append(book, path, meta, text, now, fmt)
