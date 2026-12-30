@@ -1,6 +1,6 @@
 {
   "name": "@thesiclab/essence",
-  "version": "7.1.1",
+  "version": "7.2.0",
   "description": "Local Essence memory engine, portable templates and legacy harness installer",
   "license": "MIT",
   "repository": {
