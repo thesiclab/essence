@@ -42,8 +42,9 @@
     "max_chars": 12000
   },
   "model": {
-    "command": ["claude"],
-    "name": "opus",
+    "runner": null,
+    "command": null,
+    "name": null,
     "auth_token_cmd": null,
     "auth_token_env": "CLAUDE_CODE_OAUTH_TOKEN"
   },

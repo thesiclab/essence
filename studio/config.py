@@ -119,10 +119,17 @@ class Identity:
 
 @dataclass(frozen=True)
 class Model:
-    command: tuple
-    name: str
+    runner: Optional[str]
+    command: Optional[tuple]  # legacy data, never used as argv
+    name: Optional[str]
     auth_token_cmd: Optional[tuple]
     auth_token_env: str
+
+    def selected(self) -> bool:
+        # Old templates supplied both command and name. Require a new explicit runner choice.
+        return (self.runner == "claude" and self.command in (None, ("claude",))
+                and bool(self.name) and not self.name.startswith("-")
+                and self.name.isprintable() and not any(c.isspace() for c in self.name))
 
 
 @dataclass(frozen=True)
@@ -474,7 +481,8 @@ def load(path: Optional[str] = None, env: Mapping[str, str] = os.environ) -> Con
     s.done()
 
     s = top.sub("model")
-    model = Model(s.strlist("command", ("claude",)), s.str_("name", "opus"),
+    model = Model(s.str_("runner", None, nullable=True), s.strlist("command", None, nullable=True),
+                  s.str_("name", None, nullable=True),
                   s.strlist("auth_token_cmd", None, nullable=True),
                   s.str_("auth_token_env", "CLAUDE_CODE_OAUTH_TOKEN", choices=TOKEN_ENVS))
     s.done()

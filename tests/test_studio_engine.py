@@ -131,14 +131,24 @@ class Base(unittest.TestCase):
             json.dump(data, f)
         return config.load(path, self.env)
 
-    def fake_cmd(self, mode="ok", answers=None):
-        cmd = ["/usr/bin/env", f"FAKE_CLAUDE_MODE={mode}"]
+    def fake_model(self, mode="ok", answers=None):
+        env = {"FAKE_CLAUDE_MODE": mode}
         if answers is not None:
             p = os.path.join(self.tmp, f"answers-{mode}-{len(answers)}.txt")
             with open(p, "w") as f:
                 f.write("\n".join(a.replace("\n", "\\n") for a in answers) + "\n")
-            cmd.append(f"FAKE_CLAUDE_ANSWERS={p}")
-        return cmd + [sys.executable, FAKE]
+            env["FAKE_CLAUDE_ANSWERS"] = p
+        # Exercise the fixed Claude argv. Only this test-local executable can be selected.
+        fake = os.path.join(self.tmp, "claude")
+        with open(fake, "w") as f:
+            f.write(f"#!{sys.executable}\nimport os, sys\nos.environ.update({env!r})\n"
+                    f"os.execv(sys.executable, [sys.executable, {FAKE!r}, *sys.argv[1:]])\n")
+        os.chmod(fake, 0o700)
+        self.env["PATH"] = self.tmp + os.pathsep + os.defpath
+        path = mock.patch.dict(os.environ, {"PATH": self.env["PATH"]})
+        path.start()
+        self.addCleanup(path.stop)
+        return {"runner": "claude", "name": "chosen-model"}
 
     def run_wake(self, cfg, script, clock=None, senses=None, verbs=None, on_send=None, usage=Usage(100, 0, 0, 10),
                  **kw):
@@ -177,8 +187,9 @@ class TestConfig(Base):
         self.assertEqual(c.limits.max_turns, 12)
         self.assertEqual(c.limits.wakeup_tokens, 150000)
         self.assertEqual(c.limits.daily_tokens, 400000)
-        self.assertEqual(c.model.command, ("claude",))
-        self.assertEqual(c.model.name, "opus")
+        self.assertIsNone(c.model.runner)
+        self.assertIsNone(c.model.command)
+        self.assertIsNone(c.model.name)
         self.assertIsNone(c.reading.start_date)
         self.assertIsNone(c.channel.chat_id)
         self.assertTrue(all([c.verbs.window, c.verbs.sleep, c.senses.sky, c.weather.enabled]))
@@ -275,7 +286,7 @@ class TestParse(unittest.TestCase):
 
 class TestModel(Base):
     def session(self, mode, answers=None, max_chars=1200, extra=None, token=None):
-        cfg = self.cfg({"model": {"command": self.fake_cmd(mode, answers)}, **(extra or {})})
+        cfg = self.cfg({"model": self.fake_model(mode, answers), **(extra or {})})
         paths = Paths.from_config(cfg)
         folder.ensure(paths)
         s = model.ClaudeSession(cfg, paths.cwd, "system prompt " + MARKER, max_chars, token=token,
@@ -284,13 +295,33 @@ class TestModel(Base):
         return s, paths
 
     def test_command_line_exact(self):
-        cfg = self.cfg({"model": {"name": "opus"}})
+        cfg = self.cfg({"model": {"runner": "claude", "name": "chosen-model"}})
         self.assertEqual(model.build_command(cfg, "SP"), [
-            "claude", "-p", "--model", "opus", "--restricted", "--strict-mcp-config", "--no-session-persistence",
+            "claude", "-p", "--model", "chosen-model", "--restricted", "--strict-mcp-config", "--no-session-persistence",
             "--disable-slash-commands", "--permission-prompts", "none", "--tools", "",
             "--disallowedTools", "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Read,Glob,Grep",
             "--system-prompt-file", "SP", "--input-format", "stream-json", "--output-format", "stream-json",
             "--verbose"])
+
+    def test_unselected_or_incompatible_runner_never_starts_commands(self):
+        for selection in ({}, {"runner": "claude"}, {"name": "chosen-model"},
+                          {"name": "chosen-model", "command": ["claude"]},
+                          {"name": "chosen-model", "runner": "other"},
+                          {"name": "--help", "runner": "claude"},
+                          {"name": "chosen-model", "runner": "claude", "command": ["/old/wrapper"]}):
+            with self.subTest(selection=selection):
+                cfg = self.cfg({"model": {**selection, "auth_token_cmd": ["/old/token-helper"]}})
+                paths = Paths.from_config(cfg)
+                with mock.patch.object(model, "load_token") as token, mock.patch.object(model.subprocess, "Popen") as start:
+                    with self.assertRaises(model.ModelStartError):
+                        model.open_session(cfg, paths.cwd, "private identity", paths.state)
+                    with mock.patch.object(wake, "load_identity") as identity:
+                        result = wake.run(cfg, paths, now=Clock().now)
+                        self.assertEqual((result.reason, result.started_model), ("no-model-selection", False))
+                        self.assertEqual(wake.measure(cfg, ["quiet"], out=lambda _: None), 1)
+                        identity.assert_not_called()
+                    token.assert_not_called()
+                    start.assert_not_called()
 
     def test_prompt_never_in_argv(self):
         # The identity text must not reach argv (readable by any local account through /proc).
@@ -372,8 +403,8 @@ class TestModel(Base):
         self.assertEqual((r.status, r.text), ("ok", "late hello"))
 
     def test_child_env_only_listed_names(self):
+        cfg = self.cfg({"model": self.fake_model("envnames")})
         env = dict(self.env, SECRET_THING="x", HTTPS_PROXY="http://proxy.invalid:1")
-        cfg = self.cfg({"model": {"command": self.fake_cmd("envnames")}})
         paths = Paths.from_config(cfg)
         folder.ensure(paths)
         s = model.ClaudeSession(cfg, paths.cwd, "SP", 5000, environ=env)
@@ -388,7 +419,7 @@ class TestModel(Base):
 
     def test_token_mode(self):
         cmd = [sys.executable, "-c", f"print('{TOKEN}')"]
-        cfg = self.cfg({"model": {"command": self.fake_cmd("envnames"), "auth_token_cmd": cmd}})
+        cfg = self.cfg({"model": {**self.fake_model("envnames"), "auth_token_cmd": cmd}})
         paths = Paths.from_config(cfg)
         folder.ensure(paths)
         buf = io.StringIO()
@@ -412,7 +443,7 @@ class TestModel(Base):
 
     def test_refuses_cwd_in_git(self):
         os.makedirs(os.path.join(self.tmp, ".git"))
-        cfg = self.cfg()
+        cfg = self.cfg({"model": self.fake_model()})
         paths = Paths.from_config(cfg)
         with self.assertRaises(model.ModelStartError):
             model.ClaudeSession(cfg, paths.cwd, "SP", 100, environ=self.env)
@@ -506,7 +537,7 @@ class TestWake(Base):
         self.assertEqual((o.reason, o.turns), ("off", 3))
 
     def test_kill_switch_mid_wake_real_process(self):
-        cfg = self.cfg({"model": {"command": self.fake_cmd("hang")}, "limits": {"turn_timeout_seconds": 60}})
+        cfg = self.cfg({"model": self.fake_model("hang"), "limits": {"turn_timeout_seconds": 60}})
         paths = Paths.from_config(cfg)
         folder.ensure(paths)
         made = []
@@ -921,6 +952,24 @@ class TestSchedule(Base):
                 self.assertNotEqual(local.hour, 2)  # 02:00-02:59 does not exist that night
                 self.assertEqual(local.replace(tzinfo=None), t.replace(tzinfo=None))
 
+    def test_disabled_schedule_needs_no_model_inside_window(self):
+        cfg = self.cfg({"schedule": {"count": 0}})
+        inside = datetime(2027, 1, 12, 3, 0, tzinfo=timezone.utc)
+        out = []
+        self.assertEqual(cli.main(["--config", cfg.source_path, "tick"], out=out.append, now=inside), 0)
+        self.assertEqual(out, [])
+        self.assertFalse(os.path.exists(cfg.studio_dir))
+
+    def test_tick_without_selection_leaves_plan_and_channel_alone(self):
+        cfg = self.cfg({"model": {"name": "old-model", "command": ["claude"]}})
+        out = []
+        inside = datetime(2027, 1, 12, 3, 0, tzinfo=timezone.utc)
+        with mock.patch.object(cli, "_post_piece") as post:
+            self.assertEqual(cli.main(["--config", cfg.source_path, "tick"], out=out.append, now=inside), 1)
+            post.assert_not_called()
+        self.assertIn("no-model-selection", out[0])
+        self.assertFalse(os.path.exists(cfg.studio_dir))
+
     def test_tick_outside_window(self):
         cfg = self.sched_cfg()
         out = []
@@ -1075,7 +1124,7 @@ class TestCli(Base):
         self.assertFalse(os.path.exists(cfg.studio_dir))
 
     def test_measure_with_fake_executable(self):
-        cfg = self.cfg({"model": {"command": self.fake_cmd("ok", ["do: sleep"])}})
+        cfg = self.cfg({"model": self.fake_model("ok", ["do: sleep"])})
         roots_before = set(n for n in os.listdir(tempfile.gettempdir()) if n.startswith("studio-measure-"))
         code, out = self.main(cfg, "measure", "--kinds", "quiet,song,journal,busy", "--no-network")
         self.assertEqual(code, 0, out)

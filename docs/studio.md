@@ -158,7 +158,9 @@ You need Linux, Python 3.12 and the `claude` command. The studio uses only the P
 
    The dry run uses no model, writes nothing and fetches nothing. The fake run plays a short built-in script in a temporary folder.
 
-4. Measure first. This runs the real model a few times in temporary folders and prints the tokens of each kind of wake-up:
+4. Before a real run, set `model.runner` to `"claude"` (the only supported protocol) and `model.name` to your chosen model ID. Old configs keep their saved values but do not opt in. A legacy `model.command` other than `null` or `["claude"]` also pauses execution: back it up and clear it if you want the supported runner. No saved model command is ever executed. Set `model.runner` back to `null` to pause. A missing or incompatible selection gives `no-model-selection` without fetching credentials or using a model.
+
+   Measure first. This runs the real model a few times in temporary folders and prints the tokens of each kind of wake-up:
 
    ```bash
    PYTHONPATH=~/.claude/scripts python3 -P -m studio measure
@@ -286,8 +288,9 @@ The rest of Essence takes its settings from environment variables. The studio ha
 | `identity.start`                                                                                               | `"### 1. "`                 | Line prefix that starts the identity section (included).                                                                                                                  |
 | `identity.end`                                                                                                 | `"### 2. "`                 | Line prefix that ends it (excluded). With the default, a portrait with no other numbered section ends at the end of the file. A line that is set to something else and is missing: no wake-up.                                                                                                                                      |
 | `identity.max_chars`                                                                                           | `12000`                     | A longer section: no wake-up.                                                                                                                                             |
-| `model.command`                                                                                                | `["claude"]`                | The model command, as a list.                                                                                                                                             |
-| `model.name`                                                                                                   | `"opus"`                    | The model.                                                                                                                                                                |
+| `model.runner` | `null` | Explicit runner selection; only `"claude"` is supported. |
+| `model.command` | `null` | Legacy command retained as data, not executed. |
+| `model.name` | `null` | Model ID for the selected runner; no fallback. |
 | `model.auth_token_cmd`                                                                                         | `null`                      | A command that prints a token. Null: the machine's login.                                                                                                                 |
 | `model.auth_token_env`                                                                                         | `"CLAUDE_CODE_OAUTH_TOKEN"` | Where the token goes. `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`.                                                                                                   |
 | `senses.sky`, `.body`, `.house`, `.song`                                                                       | `true`                      | Each sense on or off.                                                                                                                                                     |

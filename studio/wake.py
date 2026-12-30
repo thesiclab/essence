@@ -25,7 +25,7 @@ from .model import FakeSession, ModelStartError, TokenError, open_session
 from .types import Context, ModelReply, Usage, VerbResult
 
 FAILURES = {"model-timeout", "model-exit", "model-error", "model-start", "unsafe", "no-identity", "no-token",
-            "error"}
+            "no-model-selection", "error"}
 STATUS_REASON = {"timeout": "model-timeout", "exit": "model-exit", "error": "model-error",
                  "unsafe": "unsafe", "off": "off", "deadline": "time"}
 ENGINE_VERBS = ("journal", "write", "paper", "nothing", "sleep")
@@ -242,6 +242,8 @@ def run(cfg, paths: Paths, *, planned: Optional[datetime] = None,
     night_before = limits.night_total(paths, night) if ledger else 0
     if ledger and night_before >= cfg.limits.daily_tokens:
         return skip("allowance")
+    if session_factory is None and not cfg.model.selected():
+        return skip("no-model-selection")
     identity, _why = load_identity(cfg)
     if identity is None:
         return skip("no-identity")
@@ -500,6 +502,9 @@ def _measure_song_text() -> str:
 def measure(cfg, kinds: Sequence[str], network: bool = True, keep: bool = False, out=print,
             session_factory_for: Optional[Callable] = None, senses=None, verbs=None) -> int:
     """Real model, at most 4 runs (one per kind), each in a fresh temp folder. Prints counts only."""
+    if session_factory_for is None and not cfg.model.selected():
+        out("studio: no-model-selection; choose model.runner and model.name before measuring")
+        return 1
     kinds = [k for i, k in enumerate(kinds) if k in MEASURE_KINDS and k not in kinds[:i]][:4]
     identity, why = load_identity(cfg)
     if identity is None:

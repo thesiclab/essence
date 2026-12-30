@@ -9,7 +9,7 @@ There are two ways through the install. `./install.sh` does the mechanical part 
 ### What you get
 
 - A portrait at `~/.claude/essence/portrait.md`. At every session start and after every compaction, a hook prints its first section and tells your agent to read the whole file before its first reply.
-- A synthesis step. When a session compacts or ends, a script cuts the new part of the transcript down to plain text and starts one `claude -p` run. That run makes small edits to the landscapes. A supervisor checks the result and puts the old copies back if the run changed the portrait or added text that looks planted.
+- Optional synthesis. When enabled and a session compacts or ends, a script cuts the new part of the transcript down to plain text and starts one `claude -p` run. That run makes small edits to the landscapes. A supervisor checks the result and puts the old copies back if the run changed the portrait or added text that looks planted.
 - A time line on every prompt (`[Now: ...]`), so your agent reads the time instead of guessing it.
 - A nudge when a conversation grows long: a reminder to write down what it learned before the context is compacted.
 - A check on every finished reply. If the reply breaks a rule in `~/.claude/essence/checks.json`, the turn is blocked once and your agent is told the rule.
@@ -21,7 +21,7 @@ There are two ways through the install. `./install.sh` does the mechanical part 
 
 - **Tokens at every session start.** Your agent reads the whole portrait into its context at every start and after every compaction. The template is 4338 bytes. A rough rule for English text is 4 bytes per token, so that is about 1,100 tokens. This is an estimate. It was not measured.
 - **Tokens on every prompt.** The time line is about 25 tokens. The nudge adds about 100 tokens, and only when a conversation has grown past 6 MB, then every 3 MB.
-- **A model run at every compaction and every session end.** The synthesis runs `claude -p` with the model `opus` (setting `ESSENCE_MODEL`). It runs only when the new part of the transcript holds at least 3 messages from you (`ESSENCE_MIN_MESSAGES`). Its input is bounded by the code: the transcript slice is at most 600000 bytes, and each landscape it opens at most 30000 bytes. It uses several turns with Read and Edit, so it reads some of that more than once. Its token use and its price were not measured. It is billed to the account your `claude` command logs in with.
+- **Model use only if you select it.** Standalone synthesis uses the explicitly selected Claude Code runner and model; neither has a default. It runs only when the new part of the transcript holds at least 3 messages from you (`ESSENCE_MIN_MESSAGES`). Its input is bounded by the code: the transcript slice is at most 600000 bytes, and each landscape it opens at most 30000 bytes. It uses several turns with Read and Edit, so it reads some of that more than once. Its token use and its price were not measured. It is billed to the account your `claude` command logs in with.
 - **No model for the checks.** The Stop check, the nudge, the time line and the brush-rules check are local scripts. They use no model and no network.
 - **Disk.** A synthesis deletes its saved copies when it ends, unless a file could not be put back: then they stay in `~/.claude/essence/run/`. When it puts a file back, it leaves the version it replaced in `~/.claude/essence/rejected/<time>/`, or in `~/.claude/essence/run/` when that folder cannot be written. Nothing deletes it.
 
@@ -459,7 +459,9 @@ ls -t ~/.claude/projects/*/*.jsonl | head -1
 
 ### When it runs
 
-The synthesis runs by itself at a compaction (automatic, or when you type `/compact`) and when a session ends. The hook returns at once, and the work runs in the background. It skips the run when the new part of the transcript has fewer than 3 messages from you. A session of three or more real exchanges is enough for a first run.
+To enable standalone synthesis, set `ESSENCE_SYNTH_RUNNER` to `claude` and `ESSENCE_MODEL` to the model ID you choose in the `env` block of `~/.claude/settings.json`. Leave `ESSENCE_SYNTH_CMD` unset. Without a compatible selection the hook exits 4 before reading the transcript. Unset the runner to pause again. No fallback runner or model is chosen.
+
+Once enabled, synthesis runs at a compaction (automatic, or when you type `/compact`) and when a session ends. The hook returns at once, and the work runs in the background. It skips the run when the new part of the transcript has fewer than 3 messages from you. A session of three or more real exchanges is enough for a first run.
 
 What it does, in order:
 
@@ -479,10 +481,12 @@ This lets you watch a run instead of waiting for a session to end. Pick the tran
 T=$(ls -t ~/.claude/projects/*/*.jsonl | head -1); echo "$T"
 ```
 
-When you run the script by hand, the two names from `settings.json` are not set. Set them in your shell first:
+For a manual run, set the runner, your chosen model ID, and the two names in your shell (`settings.json` does not set them there):
 
 ```bash
-export ESSENCE_PERSON=Alex ESSENCE_AGENT=Robin
+export ESSENCE_SYNTH_RUNNER=claude
+read -r -p "Synthesis model ID: " ESSENCE_MODEL
+export ESSENCE_MODEL ESSENCE_PERSON=Alex ESSENCE_AGENT=Robin
 ```
 
 First, a dry run. It runs the real model on a copy of the Essence folder in `/tmp`, prints the log, and changes nothing real:
@@ -495,7 +499,7 @@ You should see, on the error stream:
 
 ```
 Essence: DRY RUN on a copy in /tmp/essence-dry.XXXXXX (the real portrait is not touched)
-Essence v3: run <time>, transcript <session>.jsonl bytes 0..<size>, {"end": ..., "person": 5, ...}, model opus, DRY RUN
+Essence v3: run <time>, transcript <session>.jsonl bytes 0..<size>, {"end": ..., "person": 5, ...}, model <your model ID>, DRY RUN
 <the model's summary: one line per edit, or "routine, no edits">
 Essence: landscape changed: <name>.md
 Essence: finished <time> (agent exit 0, verdict: ok)
@@ -668,7 +672,7 @@ PYTHONPATH=~/.claude/scripts python3 -P -m studio config check
 PYTHONPATH=~/.claude/scripts python3 -P -m studio wake --dry-run
 ```
 
-The dry run uses no model, writes nothing and fetches nothing. The studio runs a real model at night when the timer is on, three short wake-ups by default, every night. Run `studio measure` first (it runs the real model a few times) and set the token limits from what it prints, before you turn the timer on.
+The dry run uses no model, writes nothing and fetches nothing. Real wake-ups and `studio measure` need an explicit `model.runner` and `model.name`. Once you select them, run `studio measure` to set token limits before enabling the timer.
 
 ## Optional: the re-read hook
 
@@ -742,6 +746,8 @@ Fix: if the agent read only one range, tell it to read all of them. The warning 
 
 Symptom: no landscape changes after a session. The portrait never changes, that is expected.
 
+If the hook says `synthesis paused` (exit 4), it has not read the transcript or written a log. Check the two synthesis settings under **When it runs**.
+
 Check the log and the status:
 
 ```bash
@@ -755,7 +761,7 @@ Then match what you see:
 | ------------------------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `only N new messages from ... skipping (need 3)` | Fewer than 3 new messages from you since the last run.             | Nothing to fix. The next long session triggers a run. Lower `ESSENCE_MIN_MESSAGES` to change the threshold. |
 | `claude: command not found` and `agent exit 127` | The hook could not find the `claude` command on its PATH.          | Make sure `command -v claude` works in the shell you start Claude Code from.                                |
-| `agent exit` other than 0                        | The model run failed, for example a login or quota error.          | Run `claude -p "say ok"` by hand to see the error.                                                          |
+| `agent exit` other than 0                        | The model run failed, for example a login or quota error.          | Check your selected model ID and the runner’s login.                                                          |
 | `RUN REJECTED (...)`                             | The supervisor rolled the run back. The reason is in the brackets. | Nothing was lost. Read the reason. If you edited a file during the run, your version is in `rejected/<time>/`, or in `run/` when that folder cannot be written. The log names it. If the log says a file could not be put back, it also names the copy from before the run.                 |
 | `a synthesis is already running, skipping.`      | Another run holds the lock.                                        | Wait for it. A lock whose process has ended is removed by the next run.                                     |
 | `verdict: ok` and no `landscape changed` line    | The model found nothing that should change the next session.       | Nothing to fix. A routine session makes no edits.                                                           |

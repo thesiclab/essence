@@ -125,8 +125,15 @@ def setup(root, dry, tz, person, agent, scope, reread, sources):
             if folder != 'sketchbook' or path.name != 'current.md':
                 inspect(path)
     env['ESSENCE_DIR'] = str(memory)
-    for key in ('ESSENCE_SYNTH_RUNNER', 'ESSENCE_SYNTH_CMD'):
-        env.pop(key, None)
+    # Archive each distinct saved selection as data, never as an exported environment.
+    saved = {key: env.pop(key) for key in ('ESSENCE_SYNTH_RUNNER', 'ESSENCE_SYNTH_CMD', 'ESSENCE_MODEL')
+             if key in env}
+    if saved:
+        archive = settings.setdefault('disabledSynthesisSelections', [])
+        if not isinstance(archive, list):
+            raise ValueError('expected a list in disabledSynthesisSelections')
+        if saved not in archive:
+            archive.append(saved)
     for key, value in [('TZ', tz), ('PERSON', person), ('AGENT', agent), ('SKETCHBOOK_SCOPE', scope)]:
         if value:
             env['ESSENCE_' + key] = value

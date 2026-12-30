@@ -184,7 +184,7 @@ class TemplateTest(unittest.TestCase):
             sorted(cfg["verbs"]),
             sorted(["window", "sun", "temperature", "journal", "write", "song", "read", "paper", "nothing", "sleep"]),
         )
-        self.assertEqual(len(flatten(cfg)), 68)
+        self.assertEqual(len(flatten(cfg)), 69)
 
     def test_docs_name_every_key(self):
         cfg = load_json("templates", "studio-config.json")
@@ -224,6 +224,7 @@ class TemplateTest(unittest.TestCase):
             for parts in (("templates", "studio-config.json"), ("examples", "studio-config-example.json")):
                 cfg = config.load(os.path.join(ROOT, *parts), env)
                 self.assertEqual(cfg.studio_dir, tmp)
+                self.assertFalse(cfg.model.selected())
             ex = config.load(os.path.join(ROOT, "examples", "studio-config-example.json"), env)
             self.assertEqual(ex.town.name, "Lowmoor")
             self.assertIsNotNone(ex.schedule.end_by)

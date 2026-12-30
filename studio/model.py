@@ -54,8 +54,10 @@ def build_command(cfg, prompt_path: str) -> list:
     The system prompt holds the identity text, so it never goes on the command line, where any
     local account could read it through /proc/<pid>/cmdline. The CLI reads it from `prompt_path`,
     which is /dev/fd/<n> of an in-memory file handed to the child (see prompt_fd)."""
-    return list(cfg.model.command) + [
-        "-p", "--model", cfg.model.name, "--restricted", "--strict-mcp-config", "--no-session-persistence",
+    if not cfg.model.selected():
+        raise ModelStartError("select a compatible model.runner and model.name")
+    return [
+        cfg.model.runner, "-p", "--model", cfg.model.name, "--restricted", "--strict-mcp-config", "--no-session-persistence",
         "--disable-slash-commands", "--permission-prompts", "none", "--tools", "",
         "--disallowedTools", DISALLOWED,
         "--system-prompt-file", prompt_path,
@@ -191,6 +193,8 @@ class ClaudeSession:
 
     def __init__(self, cfg, cwd: str, system_prompt: str, max_answer_chars: int,
                  token: Optional[str] = None, config_root: Optional[str] = None, environ=os.environ):
+        if not cfg.model.selected():
+            raise ModelStartError("select a compatible model.runner and model.name")
         self.max_chars = max_answer_chars
         self.dead = False
         self.closed = False
@@ -376,6 +380,8 @@ class ClaudeSession:
 
 def open_session(cfg, cwd: str, system_prompt: str, state_dir: str, environ=os.environ) -> ClaudeSession:
     """Start the real session, in token mode when model.auth_token_cmd is set."""
+    if not cfg.model.selected():
+        raise ModelStartError("select a compatible model.runner and model.name")
     token = load_token(cfg, environ) if cfg.model.auth_token_cmd else None
     return ClaudeSession(cfg, cwd, system_prompt, cfg.limits.max_answer_chars, token=token,
                          config_root=state_dir, environ=environ)
