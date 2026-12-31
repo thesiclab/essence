@@ -4,6 +4,10 @@ All notable changes to Essence are documented here. Format based on [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/recall-score` runs a private list of tests against a store and prints how many of the expected notes came up and which did not. It uses the ranking and the search as they are, only reads the store and calls no model (#182).
+
 ## [7.2.0] - 2026-12-29
 
 ### Added

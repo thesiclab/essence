@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""
+recall-score: how many notes the finder finds, from a private list of tests. Part of Essence (README, "Scoring the finder").
+
+  recall-score STORE TESTS
+
+TESTS has one JSON object per line. Empty lines are skipped.
+
+  {"message": "The oven trips the breaker again", "pages": ["kitchen"]}   one of these landscapes should come up
+  {"message": "Thanks!", "pages": []}                                     no landscape should come up
+  {"search": "fuse", "finds": "The breaker for the ovens"}                the first page of a search should hold
+                                                                          the line with this exact text
+
+It runs the ranking of context.select and the search of browse.search, only reads the store and calls no model. A test
+whose landscapes or line are no longer in the store is listed as gone and does not count.
+
+Exit codes: 0 scored, also when tests fail; 2 refused. Python standard library only.
+"""
+import json
+import re
+import sys
+
+sys.dont_write_bytecode = True
+import essence_content as content
+import essence_ranking as ranking
+import essence_store as store
+
+
+def load(path):
+    out = []
+    with open(path, encoding='utf-8') as file:
+        for number, line in enumerate(file, 1):
+            if not line.strip():
+                continue
+            try:
+                test = json.loads(line)
+            except ValueError:
+                test = None
+            keys = test.keys() if isinstance(test, dict) else None
+            if keys == {'message', 'pages'}:
+                good = isinstance(test['message'], str) and isinstance(test['pages'], list) and all(
+                    isinstance(page, str) for page in test['pages'])
+            else:
+                good = keys == {'search', 'finds'} and all(isinstance(v, str) and v.strip() for v in test.values())
+            if not good:
+                raise ValueError(f'{path}, line {number}: not a test. See the top of this script for the two kinds.')
+            out.append((number, test))
+    return out
+
+
+def score(path, tests):
+    """[(line number, outcome, what was tested, what came up)]"""
+    out = []
+    with content.reading(path) as root:
+        texts, words = content.ranked(root)
+        lines = {n: {(hit['id'], hit['line']) for hit in content.matching_lines(root, re.compile(re.escape(test['finds'])))}
+                 for n, test in tests if 'finds' in test}
+    for number, test in tests:
+        if 'message' in test:
+            right = {'landscape:' + page for page in test['pages']}
+            found = ranking.rank(words, test['message'])[0]
+            if right and not right & texts.keys():
+                outcome = 'gone'
+            elif found is None:
+                outcome = 'missed' if right else 'passed'
+            else:
+                outcome = 'passed' if found in right else 'wrong'
+            out.append((number, outcome, test['message'], found))
+        else:
+            hits = content.browse_search({'path': path, 'query': test['search']})['items']
+            found = lines[number] & {(hit['id'], hit['line']) for hit in hits}
+            out.append((number, 'gone' if not lines[number] else 'passed' if found else 'missed',
+                        'search: ' + test['search'], None))
+    return out
+
+
+def main(args):
+    if len(args) != 2:
+        print('usage: recall-score STORE TESTS', file=sys.stderr)
+        return 2
+    try:
+        results = score(args[0], load(args[1]))
+    except (OSError, ValueError, store.StoreError) as error:
+        print(f'recall-score: {error}', file=sys.stderr)
+        return 2
+    count = {kind: sum(r[1] == kind for r in results) for kind in ('passed', 'missed', 'wrong', 'gone')}
+    print(f"{count['passed']} of {len(results) - count['gone']} passed; {count['missed']} missed, "
+          f"{count['wrong']} wrong page, {count['gone']} gone")
+    for number, outcome, asked, found in results:
+        if outcome != 'passed':
+            asked = ' '.join(asked.split())
+            print(f"  line {number}  {outcome}  {asked[:80]}{'...' if len(asked) > 80 else ''}"
+                  + (f'  -> {found}' if found else ''))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

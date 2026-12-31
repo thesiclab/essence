@@ -108,7 +108,7 @@ A few hooks keep the files loaded and current. Each hook is a script that Claude
 | `hooks/essence-check.py` | Stop | Blocks a reply that breaks a rule in `checks.json`. |
 | `hooks/essence-brush-rules.py` | PostToolUse (Write, Edit, MultiEdit) | Checks that a landscape lists the brushes its platforms need. |
 
-The session-start hook also names the sketchbook and the parts of it to read; the nudge hook asks for it to be brought up to date. Two commands in `scripts/` are not hooks: `note` appends a sketch, and `sketchbook-rotate` starts a new month.
+The session-start hook also names the sketchbook and the parts of it to read; the nudge hook asks for it to be brought up to date. Three commands in `scripts/` are not hooks: `note` appends a sketch, `sketchbook-rotate` starts a new month, and `recall-score` [scores the finder](#scoring-the-finder).
 
 Two helpers are not hooks. `essence-synthesize.sh` calls them: `hooks/essence-reduce.py` and `hooks/essence-scan.py`. `examples/settings-hooks.json` wires every hook in the table.
 
@@ -504,6 +504,24 @@ This calls the real `claude` command on a temporary copy of the essence folder a
 | `STUDIO_DIR` | the config's `studio_dir` | studio (overrides the studio folder, for tests and dry runs) |
 
 The studio keeps its settings in one JSON file. Every key is in [docs/studio.md](docs/studio.md). The [OMP adapter](docs/omp.md) reads commands from a Claude Code hook settings file.
+
+### Scoring the finder
+
+`scripts/recall-score` shows whether the right notes come up, so a change to the matching can be compared before and after. Keep a list of tests, one JSON object per line. When a note should have come up and did not, add a line:
+
+```json
+{"message": "The oven trips the breaker again", "pages": ["kitchen"]}
+{"message": "Thanks!", "pages": []}
+{"search": "fuse", "finds": "The breaker for the ovens"}
+```
+
+The first passes when the ranking picks one of those landscapes, the second when it picks none. The third passes when the first page of a search shows the line that holds that exact text.
+
+```bash
+python3 scripts/recall-score ~/path/to/store ~/path/to/tests.jsonl
+```
+
+It prints the score and every test that did not pass. A test whose landscapes or line are no longer in the store is listed as gone and does not count. The command only reads the store and calls no model, so it does not score a host that lets a model choose the page. The list holds a person's own messages: keep it private, outside the store and out of any repository.
 
 ## Tests
 
