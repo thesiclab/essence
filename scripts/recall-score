@@ -11,10 +11,12 @@ TESTS has one JSON object per line. Empty lines are skipped.
   {"search": "fuse", "finds": "The breaker for the ovens"}                the first page of a search should hold
                                                                           the line with this exact text
 
-It runs the ranking of context.select and the search of browse.search, only reads the store and calls no model. A test
-whose landscapes or line are no longer in the store is listed as gone and does not count.
+It runs the ranking of context.select and the search of browse.search, changes no text in the store and calls no model.
+Like every read of a store, it can tighten file permissions that are too open. A search test passes when any line that
+holds the text comes up. A test is listed as gone and does not count when none of its landscapes exist, or when its text
+is in no file that the search covers; strokes and brushes are not covered.
 
-Exit codes: 0 scored, also when tests fail; 2 refused. Python standard library only.
+Exit codes: 0 scored, also when tests fail; 2 refused, nothing scored. Python standard library only.
 """
 import json
 import re
@@ -34,7 +36,7 @@ def load(path):
                 continue
             try:
                 test = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 test = None
             keys = test.keys() if isinstance(test, dict) else None
             if keys == {'message', 'pages'}:
@@ -44,6 +46,15 @@ def load(path):
                 good = keys == {'search', 'finds'} and all(isinstance(v, str) and v.strip() for v in test.values())
             if not good:
                 raise ValueError(f'{path}, line {number}: not a test. See the top of this script for the two kinds.')
+            # What the finder itself refuses cannot be scored.
+            try:
+                if 'message' in test:
+                    content.text(test['message'], 64000, empty=True)
+                elif re.search(r'[\r\n]', content.text(test['search'], 160).strip()):
+                    content.invalid()
+            except store.StoreError:
+                raise ValueError(f'{path}, line {number}: the finder does not take this text. A message has at most 64000 '
+                                 'bytes; a search has at most 160, on one line.')
             out.append((number, test))
     return out
 

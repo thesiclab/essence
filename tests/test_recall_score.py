@@ -58,10 +58,38 @@ class RecallScore(unittest.TestCase):
         run = self.run_on({'search': 'seeds', 'finds': 'The seeds are in the shed'})
         self.assertIn('0 of 1 passed; 1 missed', run.stdout)
 
-    def test_a_line_that_is_not_a_test_is_named_and_nothing_is_scored(self):
-        for bad in ('{"message": "Hi"}', 'not json', '{"message": "Hi", "pages": "kitchen"}', '{"search": "", "finds": "x"}'):
+    def test_one_remaining_page_is_enough_and_the_text_is_taken_literally(self):
+        run = self.run_on({'message': 'The oven is cold', 'pages': ['attic', 'kitchen']},
+                          {'search': 'pantry', 'finds': 'The breaker .* door'})
+        self.assertEqual(run.stdout.splitlines(), ['1 of 1 passed; 0 missed, 0 wrong page, 1 gone',
+                                                   '  line 2  gone  search: pantry'])
+
+    def test_a_page_too_weak_to_be_shown_does_not_count_as_picked(self):
+        for slug, line in (('roof', 'The hose is rolled up.'), ('yard', 'Swept.'), ('cellar', 'Dry.'), ('porch', 'Painted.')):
+            self.page(slug, 'hose', line)
+        self.assertIn('1 of 1 passed', self.run_on({'message': 'The hose is cold', 'pages': []}).stdout)
+
+    def test_a_run_leaves_the_store_as_it_was(self):
+        def state():
+            return {p: (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None) for p in self.root.rglob('*')}
+        before = state()
+        self.run_on({'message': 'The oven is cold', 'pages': []}, {'search': 'pantry', 'finds': 'The breaker'})
+        self.assertEqual(state(), before)
+
+    def test_a_missing_store_or_list_is_refused_in_one_line(self):
+        self.tests.write_text('{"message": "Thanks!", "pages": []}\n')
+        for store, tests in ((self.root / 'nowhere', self.tests), (self.root / 'landscapes', self.tests),
+                             (self.root, self.root / 'nowhere')):
+            run = subprocess.run([sys.executable, SCRIPT, store, tests], capture_output=True, text=True, timeout=20)
+            self.assertEqual((run.returncode, run.stdout, len(run.stderr.splitlines())), (2, '', 1), run.stderr)
+
+    def test_a_line_that_cannot_be_scored_is_named_and_nothing_is_scored(self):
+        search = lambda text: {'search': text, 'finds': 'x'}
+        for bad in ('{"message": "Hi"}', 'not json', '{"message": "Hi", "pages": "kitchen"}', '{"search": "", "finds": "x"}',
+                    '[' * 200_000, '{"message": "hi \\ud83d", "pages": []}', {'message': 'a\0b', 'pages': []},
+                    {'message': 'x' * 64_001, 'pages': []}, search('x' * 161), search('é' * 81), search('one\ntwo')):
             run = self.run_on({'message': 'Thanks!', 'pages': []}, bad)
-            self.assertEqual((run.returncode, run.stdout), (2, ''), bad)
+            self.assertEqual((run.returncode, run.stdout), (2, ''), str(bad)[:60])
             self.assertIn('line 2', run.stderr)
 
 

@@ -23,7 +23,7 @@ Essence gives a Claude Code agent a memory of who it is and how to work with its
 - `scripts/essence_cards.py`: the card format, dates and ages, the word matching and the history file. Pure text code; the content, proposal and change scripts read and write the files.
 - `scripts/essence_pages.py`: the only parser of a landscape's header (`Triggers:`, `About:`, title) and the landscape list. The native companion imports it; `hooks/session-start-verify.sh` runs it as a command, so it imports no other module of ours.
 - `scripts/essence_ranking.py`: which landscape a message is about: the graded ranking, the message parts and the shortlist. Pure text code.
-- `scripts/recall-score`: runs a private list of tests against a store and prints how many expected notes the ranking and the search found. Read only. `tests/test_recall_score.py`.
+- `scripts/recall-score`: runs a private list of tests against a store and prints how many expected notes the ranking and the search found. Changes no text in the store. `tests/test_recall_score.py`.
 - `docs/sketchbook.md`: what the sketchbook is, the format, the rules, rotation, setup, the timer and undo. `templates/sketchbook-month.md`: an empty month. `examples/sketchbook-example.md`: an invented month (Sara, Max, the class).
 - `tests/test_sketchbook.py`: offline tests for the rotation, `note`, the hook lines, the installer and the impersonal check over the sketchbook files.
 - `docs/setup.md`: the setup guide for a first-time user. Follow it in a clean home folder after a change to the install.

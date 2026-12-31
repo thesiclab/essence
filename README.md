@@ -515,13 +515,15 @@ The studio keeps its settings in one JSON file. Every key is in [docs/studio.md]
 {"search": "fuse", "finds": "The breaker for the ovens"}
 ```
 
-The first passes when the ranking picks one of those landscapes, the second when it picks none. The third passes when the first page of a search shows the line that holds that exact text.
+The first passes when the ranking picks one of those landscapes, the second when it picks none. The third passes when a line that holds that exact text is on the first page of the search. When several lines hold it, any one of them is enough, so quote enough to name one line. The search shows at most 240 characters of a line, so on a long line the text itself can be outside the part it shows.
 
 ```bash
 python3 scripts/recall-score ~/path/to/store ~/path/to/tests.jsonl
 ```
 
-It prints the score and every test that did not pass. A test whose landscapes or line are no longer in the store is listed as gone and does not count. The command only reads the store and calls no model, so it does not score a host that lets a model choose the page. The list holds a person's own messages: keep it private, outside the store and out of any repository.
+It prints the score and every test that did not pass. A test is listed as gone and does not count when none of its landscapes exist, or when its text is in no file that the search covers. The search does not cover strokes and brushes. A line that is not a test, or a text the finder does not take, stops the run and is named.
+
+The command changes no text in the store. Like every read of a store, it can tighten file permissions that are too open. It calls no model, so it does not score a host that lets a model choose the page. The list holds a person's own messages: keep it private, outside the store and out of any repository.
 
 ## Tests
 
