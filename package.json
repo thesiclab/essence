@@ -25,6 +25,7 @@
     "hooks/session-start-verify.sh",
     "scripts/note",
     "scripts/sketchbook-rotate",
+    "scripts/recall-score",
     "scripts/install-bundled.py",
     "scripts/essence-protocol.py",
     "scripts/essence_store.py",
