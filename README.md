@@ -515,7 +515,7 @@ The studio keeps its settings in one JSON file. Every key is in [docs/studio.md]
 {"search": "fuse", "finds": "The breaker for the ovens"}
 ```
 
-The first passes when the ranking picks one of those landscapes, the second when it picks none. The third passes when a line that holds that exact text is on the first page of the search. When several lines hold it, any one of them is enough, so quote enough to name one line. The search shows at most 240 characters of a line, so on a long line the text itself can be outside the part it shows.
+The first passes when the ranking picks one of those landscapes, the second when it picks none. The third passes when a line that holds that exact text is on the first page of the search. The text is a piece of one line, without a line break. When several lines hold it, any one of them is enough, so quote enough to name one line. The search shows at most 240 characters of a line, so on a long line the text itself can be outside the part it shows.
 
 ```bash
 python3 scripts/recall-score ~/path/to/store ~/path/to/tests.jsonl

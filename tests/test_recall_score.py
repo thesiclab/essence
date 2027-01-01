@@ -1,5 +1,6 @@
 """The recall-score command on a small invented store."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -27,9 +28,11 @@ class RecallScore(unittest.TestCase):
         path.write_text(PAGE.format(slug, triggers, line))
         path.chmod(0o600)
 
-    def run_on(self, *tests):
-        self.tests.write_text(''.join((t if isinstance(t, str) else json.dumps(t)) + '\n' for t in tests))
-        return subprocess.run([sys.executable, SCRIPT, self.root, self.tests], capture_output=True, text=True, timeout=20)
+    def run_on(self, *tests, **env):
+        self.tests.write_bytes(b''.join((t if isinstance(t, bytes) else (t if isinstance(t, str) else json.dumps(t)).encode())
+                                        + b'\n' for t in tests))
+        return subprocess.run([sys.executable, SCRIPT, self.root, self.tests], capture_output=True, text=True, timeout=20,
+                              env={**os.environ, **env})
 
     def test_each_outcome_is_counted_and_only_what_did_not_pass_is_listed(self):
         run = self.run_on(
@@ -57,6 +60,33 @@ class RecallScore(unittest.TestCase):
         self.page('attic', 'ladder', '\n- '.join(['A box of seeds.'] * 12))
         run = self.run_on({'search': 'seeds', 'finds': 'The seeds are in the shed'})
         self.assertIn('0 of 1 passed; 1 missed', run.stdout)
+
+    def test_any_line_with_the_text_is_enough(self):
+        self.page('attic', 'ladder', '\n- '.join(['A box of seeds.'] * 20))
+        self.assertIn('1 of 1 passed', self.run_on({'search': 'seeds', 'finds': 'seeds'}).stdout)
+
+    def test_what_the_finder_takes_is_scored(self):
+        run = self.run_on({'message': '', 'pages': []}, {'message': 'x' * 64_000, 'pages': []},
+                          {'search': ' pantry\r\n', 'finds': 'The breaker'}, {'search': 'x' * 160, 'finds': 'The breaker'})
+        self.assertEqual((run.returncode, run.stderr), (0, ''))
+        self.assertIn('3 of 4 passed; 1 missed', run.stdout)
+
+    def test_a_letter_the_terminal_cannot_show_does_not_end_the_run(self):
+        for output, shown in (('ascii', 'T\\xfcr'), ('ascii:surrogateescape', 'T\\xfcr'), ('ascii:replace', 'T?r')):
+            run = self.run_on({'message': 'Wo ist die Tür?', 'pages': ['garden']}, {'search': 'fuse', 'finds': 'The breaker'},
+                              PYTHONIOENCODING=output)
+            self.assertEqual((run.returncode, run.stderr, len(run.stdout.splitlines())), (0, '', 3), output)
+            self.assertIn(shown, run.stdout)
+
+    def test_a_list_with_other_line_ends_and_blank_lines_is_scored(self):
+        test = b'{"message": "Thanks!", "pages": []}'
+        self.assertIn('4 of 4 passed', self.run_on(test + b'\r' + test + b'\r\n' + test, '\u00a0', test).stdout)
+
+    def test_a_closed_output_does_not_end_in_a_traceback(self):
+        self.run_on({'message': 'Thanks!', 'pages': []})
+        run = subprocess.run(['sh', '-c', 'exec "$@" >&-', 'sh', sys.executable, SCRIPT, self.root, self.tests],
+                             stderr=subprocess.PIPE, text=True, timeout=20)
+        self.assertEqual((run.returncode, run.stderr), (0, ''))
 
     def test_one_remaining_page_is_enough_and_the_text_is_taken_literally(self):
         run = self.run_on({'message': 'The oven is cold', 'pages': ['attic', 'kitchen']},
@@ -87,7 +117,10 @@ class RecallScore(unittest.TestCase):
         search = lambda text: {'search': text, 'finds': 'x'}
         for bad in ('{"message": "Hi"}', 'not json', '{"message": "Hi", "pages": "kitchen"}', '{"search": "", "finds": "x"}',
                     '[' * 200_000, '{"message": "hi \\ud83d", "pages": []}', {'message': 'a\0b', 'pages': []},
-                    {'message': 'x' * 64_001, 'pages': []}, search('x' * 161), search('é' * 81), search('one\ntwo')):
+                    {'message': 'x' * 64_001, 'pages': []}, search('x' * 161), search('é' * 81), search('one\ntwo'),
+                    search('one\rtwo'), {'search': 'pantry', 'finds': 'The breaker\n'}, {'search': 'pantry', 'finds': 'The\rbreaker'},
+                    {'search': 'pantry', 'finds': 'the pantry door.\n'}, b'{"message": "\xff", "pages": []}',
+                    b'{"search": "pantry", "finds": "\xff"}'):
             run = self.run_on({'message': 'Thanks!', 'pages': []}, bad)
             self.assertEqual((run.returncode, run.stdout), (2, ''), str(bad)[:60])
             self.assertIn('line 2', run.stderr)
