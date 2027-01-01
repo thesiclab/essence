@@ -97,7 +97,8 @@ def main(args):
     except (OSError, ValueError, store.StoreError) as error:
         print(f'recall-score: {error}', file=sys.stderr)
         return 2
-    if sys.stdout and sys.stdout.errors == 'strict':  # A letter the terminal cannot show must not end the run.
+    # A letter the terminal cannot show must not end the run. Python sets surrogateescape in a plain C locale.
+    if sys.stdout and sys.stdout.errors in ('strict', 'surrogateescape'):
         sys.stdout.reconfigure(errors='backslashreplace')
     count = {kind: sum(r[1] == kind for r in results) for kind in ('passed', 'missed', 'wrong', 'gone')}
     print(f"{count['passed']} of {len(results) - count['gone']} passed; {count['missed']} missed, "

@@ -72,10 +72,11 @@ class RecallScore(unittest.TestCase):
         self.assertIn('3 of 4 passed; 1 missed', run.stdout)
 
     def test_a_letter_the_terminal_cannot_show_does_not_end_the_run(self):
-        run = self.run_on({'message': 'Wo ist die Tür?', 'pages': ['garden']}, {'search': 'fuse', 'finds': 'The breaker'},
-                          PYTHONIOENCODING='ascii')
-        self.assertEqual((run.returncode, run.stderr, len(run.stdout.splitlines())), (0, '', 3))
-        self.assertIn('T\\xfcr', run.stdout)
+        for output, shown in (('ascii', 'T\\xfcr'), ('ascii:surrogateescape', 'T\\xfcr'), ('ascii:replace', 'T?r')):
+            run = self.run_on({'message': 'Wo ist die Tür?', 'pages': ['garden']}, {'search': 'fuse', 'finds': 'The breaker'},
+                              PYTHONIOENCODING=output)
+            self.assertEqual((run.returncode, run.stderr, len(run.stdout.splitlines())), (0, '', 3), output)
+            self.assertIn(shown, run.stdout)
 
     def test_a_list_with_other_line_ends_and_blank_lines_is_scored(self):
         test = b'{"message": "Thanks!", "pages": []}'
