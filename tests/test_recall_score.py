@@ -75,6 +75,17 @@ class RecallScore(unittest.TestCase):
         run = self.run_on({'message': 'Wo ist die Tür?', 'pages': ['garden']}, {'search': 'fuse', 'finds': 'The breaker'},
                           PYTHONIOENCODING='ascii')
         self.assertEqual((run.returncode, run.stderr, len(run.stdout.splitlines())), (0, '', 3))
+        self.assertIn('T\\xfcr', run.stdout)
+
+    def test_a_list_with_other_line_ends_and_blank_lines_is_scored(self):
+        test = b'{"message": "Thanks!", "pages": []}'
+        self.assertIn('4 of 4 passed', self.run_on(test + b'\r' + test + b'\r\n' + test, '\u00a0', test).stdout)
+
+    def test_a_closed_output_does_not_end_in_a_traceback(self):
+        self.run_on({'message': 'Thanks!', 'pages': []})
+        run = subprocess.run(['sh', '-c', 'exec "$@" >&-', 'sh', sys.executable, SCRIPT, self.root, self.tests],
+                             stderr=subprocess.PIPE, text=True, timeout=20)
+        self.assertEqual((run.returncode, run.stderr), (0, ''))
 
     def test_one_remaining_page_is_enough_and_the_text_is_taken_literally(self):
         run = self.run_on({'message': 'The oven is cold', 'pages': ['attic', 'kitchen']},
@@ -106,8 +117,9 @@ class RecallScore(unittest.TestCase):
         for bad in ('{"message": "Hi"}', 'not json', '{"message": "Hi", "pages": "kitchen"}', '{"search": "", "finds": "x"}',
                     '[' * 200_000, '{"message": "hi \\ud83d", "pages": []}', {'message': 'a\0b', 'pages': []},
                     {'message': 'x' * 64_001, 'pages': []}, search('x' * 161), search('é' * 81), search('one\ntwo'),
-                    search('one\rtwo'), {'search': 'pantry', 'finds': 'The breaker\n'},
-                    {'search': 'pantry', 'finds': 'the pantry door.\n'}, b'{"message": "\xff", "pages": []}'):
+                    search('one\rtwo'), {'search': 'pantry', 'finds': 'The breaker\n'}, {'search': 'pantry', 'finds': 'The\rbreaker'},
+                    {'search': 'pantry', 'finds': 'the pantry door.\n'}, b'{"message": "\xff", "pages": []}',
+                    b'{"search": "pantry", "finds": "\xff"}'):
             run = self.run_on({'message': 'Thanks!', 'pages': []}, bad)
             self.assertEqual((run.returncode, run.stdout), (2, ''), str(bad)[:60])
             self.assertIn('line 2', run.stderr)

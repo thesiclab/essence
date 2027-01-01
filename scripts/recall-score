@@ -31,12 +31,13 @@ import essence_store as store
 
 def load(path):
     out = []
-    with open(path, 'rb') as file:
+    with open(path, encoding='utf-8', errors='surrogateescape') as file:
         for number, line in enumerate(file, 1):
             if not line.strip():
                 continue
             try:
-                test = json.loads(line.decode())
+                line.encode()  # Fails on a byte that is not UTF-8.
+                test = json.loads(line)
             except (ValueError, RecursionError):
                 test = None
             keys = test.keys() if isinstance(test, dict) else None
@@ -96,7 +97,8 @@ def main(args):
     except (OSError, ValueError, store.StoreError) as error:
         print(f'recall-score: {error}', file=sys.stderr)
         return 2
-    sys.stdout.reconfigure(errors='backslashreplace')  # A terminal without the letter must not end the run.
+    if sys.stdout and sys.stdout.errors == 'strict':  # A letter the terminal cannot show must not end the run.
+        sys.stdout.reconfigure(errors='backslashreplace')
     count = {kind: sum(r[1] == kind for r in results) for kind in ('passed', 'missed', 'wrong', 'gone')}
     print(f"{count['passed']} of {len(results) - count['gone']} passed; {count['missed']} missed, "
           f"{count['wrong']} wrong page, {count['gone']} gone")
