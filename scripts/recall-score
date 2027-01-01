@@ -9,7 +9,8 @@ TESTS has one JSON object per line. Empty lines are skipped.
   {"message": "The oven trips the breaker again", "pages": ["kitchen"]}   one of these landscapes should come up
   {"message": "Thanks!", "pages": []}                                     no landscape should come up
   {"search": "fuse", "finds": "The breaker for the ovens"}                the first page of a search should hold
-                                                                          the line with this exact text
+                                                                          the line with this exact text, which is a
+                                                                          piece of one line
 
 It runs the ranking of context.select and the search of browse.search, changes no text in the store and calls no model.
 Like every read of a store, it can tighten file permissions that are too open. A search test passes when any line that
@@ -30,12 +31,12 @@ import essence_store as store
 
 def load(path):
     out = []
-    with open(path, encoding='utf-8') as file:
+    with open(path, 'rb') as file:
         for number, line in enumerate(file, 1):
             if not line.strip():
                 continue
             try:
-                test = json.loads(line)
+                test = json.loads(line.decode())
             except (ValueError, RecursionError):
                 test = None
             keys = test.keys() if isinstance(test, dict) else None
@@ -43,7 +44,8 @@ def load(path):
                 good = isinstance(test['message'], str) and isinstance(test['pages'], list) and all(
                     isinstance(page, str) for page in test['pages'])
             else:
-                good = keys == {'search', 'finds'} and all(isinstance(v, str) and v.strip() for v in test.values())
+                good = keys == {'search', 'finds'} and all(
+                    isinstance(v, str) and v.strip() for v in test.values()) and not re.search(r'[\r\n]', test['finds'])
             if not good:
                 raise ValueError(f'{path}, line {number}: not a test. See the top of this script for the two kinds.')
             # What the finder itself refuses cannot be scored.
@@ -94,6 +96,7 @@ def main(args):
     except (OSError, ValueError, store.StoreError) as error:
         print(f'recall-score: {error}', file=sys.stderr)
         return 2
+    sys.stdout.reconfigure(errors='backslashreplace')  # A terminal without the letter must not end the run.
     count = {kind: sum(r[1] == kind for r in results) for kind in ('passed', 'missed', 'wrong', 'gone')}
     print(f"{count['passed']} of {len(results) - count['gone']} passed; {count['missed']} missed, "
           f"{count['wrong']} wrong page, {count['gone']} gone")
