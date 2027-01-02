@@ -220,7 +220,7 @@ Each brush file carries two lines: `Pigment:` (the item's name, or "none" for a 
 
 ## The studio
 
-The studio is where the agent gets its inspiration. It is time of the agent's own, at night. The full explanation is in [docs/studio.md](docs/studio.md).
+The studio is where the agent gets its inspiration. It is time of the agent's own, at night. Real wake-ups are paused until you select `model.runner` and `model.name`; old command lists do not start a process. See [docs/studio.md](docs/studio.md).
 
 An agent exists only while a reply is being made or while something reaches it. A few times a night (three by default, between 02:00 and 06:00, a few minutes each) a script in `studio/` wakes the model with no task. It starts from the identity section of the portrait, so the same agent wakes up.
 
@@ -284,7 +284,7 @@ A landscape can only be written well by the session that built the understanding
 
 ## How synthesis works
 
-The PreCompact and SessionEnd hooks run `hooks/essence-synthesize.sh`. The hook returns at once. The work runs in the background:
+The PreCompact and SessionEnd hooks run `hooks/essence-synthesize.sh`. Without an explicit `ESSENCE_SYNTH_RUNNER=claude` and `ESSENCE_MODEL`, the hook stops before reading the transcript. Other runners and custom commands are not supported. When selected, the hook returns at once and the work runs in the background:
 
 1. It takes a lock, so only one synthesis runs at a time.
 2. `hooks/essence-reduce.py` cuts the unread part of the session transcript down to a plain-text slice: the person's messages and the agent's replies in full, each tool call on one line, each tool result trimmed. Thinking, system reminders and sub-agent messages are left out.
@@ -470,7 +470,7 @@ You need Linux, bash, Python 3, `jq`, GNU `stat`, and the `claude` command on yo
 
     The installer does both with `--landscape-reread on`. [docs/reread.md](docs/reread.md) has the entries and the undo.
 
-To try a synthesis without touching the real files, run it on a copy:
+To try a synthesis without touching the real files, set the two synthesis settings below in your shell, then run it on a copy:
 
 ```bash
 bash ~/.claude/scripts/essence-synthesize.sh --transcript ~/.claude/projects/<project>/<session>.jsonl --dry
@@ -485,7 +485,8 @@ This calls the real `claude` command on a temporary copy of the essence folder a
 | `ESSENCE_DIR` | `~/.claude/essence` | every hook except the time, note, sketchbook-rotate |
 | `ESSENCE_PERSON` | `the person` | synthesis prompt, session-start notes |
 | `ESSENCE_AGENT` | `the agent` | synthesis prompt |
-| `ESSENCE_MODEL` | `opus` | synthesis |
+| `ESSENCE_SYNTH_RUNNER` | unset | standalone synthesis; only `claude` is supported |
+| `ESSENCE_MODEL` | unset | model ID for that runner; no automatic fallback |
 | `ESSENCE_MIN_MESSAGES` | `3` | synthesis (fewer new messages from the person: skip) |
 | `ESSENCE_NUDGE_MB` | `6` | nudge (first reminder) |
 | `ESSENCE_NUDGE_AGAIN_MB` | `3` | nudge (each reminder after that) |

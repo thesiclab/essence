@@ -6,13 +6,13 @@ One extension connects OMP to the unchanged Essence hooks. It reads Claude Code'
 
 Trailcam 1.0.2 looks for `@thesiclab/essence@3.7.0` alongside its own package. It runs `bash install.sh --harness trailcam --bundled-adapter` from that companion. It does not need a second extension. Setup uses `~/.trailcam/`, not Claude Code settings. Repeat setup preserves edited scripts, settings, portrait and sketches. `TRAILCAM_NO_ESSENCE=1` disables this integration without deleting files.
 
-This legacy mode needs Linux, Python 3.9 or newer, Bash and the tools used by the hooks. Automatic synthesis is disabled. Setup disconnects `PreCompact` and `SessionEnd` and keeps previously configured entries under `disabledSynthesisHooks`. No runner setting enables synthesis. This does not change Claude Code's separate installation.
+This legacy mode needs Linux, Python 3.9 or newer, Bash and the tools used by the hooks. Automatic synthesis is disabled. Setup disconnects `PreCompact` and `SessionEnd` and keeps previously configured entries under `disabledSynthesisHooks`. Saved runner, model, and custom command values from `env` are retained only as data under `disabledSynthesisSelections`, never run. No runner setting enables bundled synthesis. This does not change Claude Code's separate installation.
 
 `PI_CONFIG_DIR` can be absolute or relative to your home. Bundled memory must stay inside its `essence/` folder. Use the installed `scripts/note` and `scripts/sketchbook-rotate` commands for this store. They use the time zone saved by `--tz`, even outside a hook.
 
 ## Install
 
-1. If you already use Essence in Claude Code, keep the installed scripts, memory files, and settings. Otherwise, follow the [Essence setup](setup.md) or use `./install.sh` from this checkout. The installer puts the hook scripts in `~/.claude/scripts/` and writes the hook entries to `~/.claude/settings.json`. Synthesis still runs `claude -p`. OMP does not replace that command. If you do not want to use Claude Code for synthesis, omit the synthesis commands from `PreCompact` and `SessionEnd` in the settings file that OMP reads.
+1. If you already use Essence in Claude Code, keep the installed scripts, memory files, and settings. Otherwise, follow the [Essence setup](setup.md) or use `./install.sh` from this checkout. The installer puts the hook scripts in `~/.claude/scripts/` and writes the hook entries to `~/.claude/settings.json`. Standalone synthesis is paused unless you explicitly choose `ESSENCE_SYNTH_RUNNER=claude` and set `ESSENCE_MODEL`. OMP does not supply a runner or model. If you do not want to use Claude Code for synthesis, omit the synthesis commands from `PreCompact` and `SessionEnd` in the settings file that OMP reads.
 2. Try the extension for one session from this checkout:
 
    ```bash

@@ -151,8 +151,11 @@ def _post_piece(cfg, paths: Paths):
 
 
 def cmd_tick(cfg, paths: Paths, out, now: datetime) -> int:
-    if not schedule.in_window(cfg, now):
+    if cfg.schedule.count == 0 or not schedule.in_window(cfg, now):
         return 0
+    if not cfg.model.selected():
+        out("studio: no-model-selection; choose model.runner and model.name before scheduling")
+        return 1
     folder.ensure(paths)
     return schedule.tick(cfg, paths, now, lambda at, n: wake.run(cfg, paths, planned=at),
                          after_last=_post_piece(cfg, paths), out=out)
@@ -213,7 +216,7 @@ def _flat(obj, prefix=""):
 
 def cmd_config_check(cfg, out) -> int:
     for key, value in _flat(cfg):
-        if key in ("model.auth_token_cmd", "channel.post_command"):
+        if key in ("model.command", "model.auth_token_cmd", "channel.post_command"):
             value = "set" if value else "unset"
         elif isinstance(value, tuple):
             value = json.dumps([dict(v) if hasattr(v, "keys") else v for v in value])

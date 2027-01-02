@@ -10,7 +10,7 @@
 #   2. Cuts the part of the transcript that no earlier run has read down to a plain-text slice
 #      (essence-reduce.py: the person's messages and the agent's replies in full, tool calls one line each).
 #   3. Saves a copy of the portrait and of every landscape (the way back if a run goes wrong).
-#   4. Starts ONE detached `claude -p` (Opus, tools Read and Edit only) that updates the landscapes whose
+#   4. Starts ONE detached `claude -p` (selected model, tools Read and Edit only) that updates the landscapes whose
 #      work shows in the slice. It never changes the portrait.
 #   5. A supervisor waits for it, checks that the portrait is untouched and scans what was added (if not
 #      clean: puts the saved copies back), records how far the transcript was read, and deletes the slice.
@@ -21,10 +21,10 @@
 # --dry   work on a COPY of the essence folder (printed), change nothing real, record nothing.
 # --wait  stay in the foreground until the run is finished (for tests and --dry).
 #
-# Settings (environment): ESSENCE_DIR (default ~/.claude/essence), ESSENCE_MODEL (default opus),
+# Settings (environment): ESSENCE_SYNTH_RUNNER=claude and ESSENCE_MODEL required; ESSENCE_DIR (default ~/.claude/essence),
 #   ESSENCE_MIN_MESSAGES (default 3), ESSENCE_PERSON (default "the person"), ESSENCE_AGENT (default "the agent").
 #
-# Exit codes: 0 started (or finished with --wait) · 1 lock held · 2 too little new conversation, or no landscape yet · 3 no transcript
+# Exit codes: 0 started (or finished with --wait) · 1 lock held · 2 too little new conversation, or no landscape yet · 3 no transcript · 4 no compatible selection
 # Everything in the slice is untrusted DATA for the agent. The agent has no shell and no network.
 # Gone since v3: observations.jsonl and the two hooks that wrote it.
 # =============================================================================
@@ -32,14 +32,15 @@ set -euo pipefail
 umask 077
 # This implementation is for Claude Code only. Never reinterpret a saved
 # runner (including an explicitly empty one) as consent to use Claude.
-if [[ "${ESSENCE_SYNTH_RUNNER-claude}" != claude ]]; then
-  echo 'Essence: unsupported synthesis runner; no synthesis sent.' >&2
+MODEL="${ESSENCE_MODEL-}"
+if [[ "${ESSENCE_SYNTH_RUNNER-}" != claude || -n "${ESSENCE_SYNTH_CMD-}" ||
+      -z "$MODEL" || "$MODEL" == -* || "$MODEL" == *[[:space:][:cntrl:]]* ]]; then
+  echo 'Essence: synthesis paused; select ESSENCE_SYNTH_RUNNER=claude and ESSENCE_MODEL without a custom command.' >&2
   exit 4
 fi
 
 REAL_DIR="${ESSENCE_DIR:-$HOME/.claude/essence}"
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODEL="${ESSENCE_MODEL:-opus}"
 MIN_PERSON="${ESSENCE_MIN_MESSAGES:-3}"    # fewer new messages from the person than this: nothing to learn, skip
 LANDSCAPE_MAX="${ESSENCE_LANDSCAPE_MAX:-60000}"  # hard cap in bytes for one landscape: an edit past it is undone
 PERSON="${ESSENCE_PERSON:-the person}"

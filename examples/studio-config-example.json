@@ -25,7 +25,8 @@
     "end": "### 2. "
   },
   "model": {
-    "name": "opus"
+    "runner": null,
+    "name": null
   },
   "body": {
     "temps": [

@@ -107,11 +107,20 @@ class CompanionTest(unittest.TestCase):
                 self.assertFalse((self.root / 'essence/synth-state.json').exists())
 
     def test_standalone_hook_does_not_reinterpret_a_saved_runner_as_claude(self):
-        for runner in ('', 'trailcam', 'omp', 'command'):
-            p = subprocess.run(['/bin/bash', self.pkg / 'hooks/essence-synthesize.sh'],
-                               env=dict(self.env, PATH='', ESSENCE_SYNTH_RUNNER=runner),
-                               stdin=subprocess.DEVNULL, capture_output=True)
-            self.assertEqual(p.returncode, 4, p.stderr)
+        for runner, model, cmd in ((None, None, ''), (None, 'selected', ''), ('', 'selected', ''),
+                                   ('trailcam', 'selected', ''), ('command', 'selected', ''),
+                                   ('claude', None, ''), ('claude', ' ', ''), ('claude', '--help', ''),
+                                   ('claude', 'selected', 'saved-private-command')):
+            with self.subTest(runner=runner, model=model):
+                env = dict(self.env, PATH='', ESSENCE_SYNTH_CMD=cmd)
+                if runner is not None:
+                    env['ESSENCE_SYNTH_RUNNER'] = runner
+                if model is not None:
+                    env['ESSENCE_MODEL'] = model
+                p = subprocess.run(['/bin/bash', self.pkg / 'hooks/essence-synthesize.sh'],
+                                   env=env, stdin=subprocess.DEVNULL, capture_output=True)
+                self.assertEqual(p.returncode, 4, p.stderr)
+                self.assertNotIn(b'saved-private-command', p.stderr)
 
     def test_upgrade_disconnects_even_edited_synthesis(self):
         self.root.mkdir(mode=0o700)
@@ -124,12 +133,19 @@ class CompanionTest(unittest.TestCase):
             lifecycle = {event: [{'hooks': [{'type': 'command', 'command': f"bash '{edited}'"}]}]
                          for event in ('PreCompact', 'SessionEnd')}
             config = self.root / 'essence-hooks.json'
-            config.write_text(json.dumps({'env': {'ESSENCE_SYNTH_RUNNER': saved_runner}, 'hooks': lifecycle}))
+            saved = {'ESSENCE_SYNTH_RUNNER': saved_runner, 'ESSENCE_MODEL': 'selected',
+                     'ESSENCE_SYNTH_CMD': 'touch "$HOME/invoked"'}
+            config.write_text(json.dumps({'env': saved, 'hooks': lifecycle}))
             config.chmod(0o600)
             self.install()
             settings = json.loads(config.read_text())
             self.assertFalse(settings['hooks'].keys() & lifecycle.keys())
             self.assertEqual(settings['disabledSynthesisHooks'], lifecycle)
+            self.assertEqual(settings['disabledSynthesisSelections'], [saved])
+            self.assertFalse(settings['env'].keys() & saved.keys())
+            self.install()
+            self.assertEqual(json.loads(config.read_text()), settings)
+            self.assertFalse((self.root.parent / 'invoked').exists())
             self.assertEqual(edited.read_text(), '#!/bin/sh\nexit 17\n')
 
     def test_store_confinement_applies_to_saved_and_explicit_paths(self):

@@ -96,6 +96,7 @@ FAKE_CLAUDE = r"""#!/usr/bin/env python3
 # Stands in for `claude -p`. Runs in the essence folder. FAKE_MODE picks what it changes.
 import os, sys
 mode = os.environ.get("FAKE_MODE", "good")
+assert sys.argv[sys.argv.index("--model") + 1] == "chosen-model"
 open("../prompt.txt", "w").write(sys.argv[-1])
 def add(path, text):
     with open(path, "a") as f: f.write(text)
@@ -357,7 +358,8 @@ class SynthesizeTest(unittest.TestCase):
         with open(fake, "w") as f:
             f.write(FAKE_CLAUDE)
         os.chmod(fake, 0o755)
-        self.env = dict(os.environ, ESSENCE_DIR=self.dir, HOME=self.tmp, PATH=bindir + os.pathsep + os.environ["PATH"])
+        self.env = dict(os.environ, ESSENCE_DIR=self.dir, HOME=self.tmp, PATH=bindir + os.pathsep + os.defpath,
+                        ESSENCE_SYNTH_RUNNER="claude", ESSENCE_MODEL="chosen-model", ESSENCE_SYNTH_CMD="")
         self.transcript = os.path.join(self.tmp, "t.jsonl")
 
     def tearDown(self):
