@@ -1,6 +1,6 @@
 """landscape.check: read-only rules that keep a landscape a current picture, not a history log.
 
-triggers      the landscape has a Triggers: line.
+triggers      the landscape has a Triggers: line with a value.
 last-updated  a Last updated: YYYY-MM-DD line exists and is not older than the newest date elsewhere in
               the file that is not in the future.
 one-state     at most one line per thread label (up to three capitalised words or ids, then STATE, STATUS
@@ -10,7 +10,7 @@ brush-rules   with brush-rules.json in the store: a landscape that mentions a ru
               brushes on its Brushes line, and those brushes keep the rule's marker.
 
 The shipped brush-rules hook runs the same rules on the page an edit changed, and one more:
-brushes       the landscape has a Brushes line.
+brushes       the landscape has a Brushes line with a value.
 """
 import datetime
 import importlib.util
@@ -64,13 +64,14 @@ def drift(document, text, today):
         opening = bool(FENCE.match(item))
         code.append(fenced or opening)
         fenced ^= opening
+    visible = list(_brush.visible_lines(text))
     found = []
-    if not any(bare(item).startswith('Triggers:') for item in lines):
+    if not any(re.match(r'Triggers:[ \t]*\S', bare(item)) for item in visible):
         found.append(problem(document, 'triggers', 'No Triggers: line. Add one near the top with the words that '
                                                    'should bring this landscape into a session.'))
-    stamp = next(((n, m) for n, m in ((n, LAST.match(bare(x))) for n, x in enumerate(lines, 1)) if m), None)
+    stamp = next(((n, m) for n, m in ((n, LAST.match(bare(x))) for n, x in enumerate(visible, 1)) if m), None)
     newest = None
-    for n, item in enumerate(lines, 1):
+    for n, item in enumerate(visible, 1):
         if stamp and n == stamp[0]:
             continue
         for match in DATE.finditer(item):

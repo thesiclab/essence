@@ -113,10 +113,43 @@ def first_mention(text, rule):
     return None
 
 
+def visible_lines(text):
+    """Remove HTML comments and fenced code while retaining original line numbers."""
+    comment, fence = False, None
+    for line in text.splitlines():
+        if fence:
+            if re.fullmatch(r'\s*' + re.escape(fence[0]) + '{' + str(len(fence)) + r',}\s*', line):
+                fence = None
+            yield ''
+            continue
+        if not comment:
+            opening = re.match(r'^\s*(`{3,}|~{3,})', line)
+            if opening:
+                fence = opening[1]
+                yield ''
+                continue
+        parts, pos = [], 0
+        while pos < len(line):
+            if comment:
+                end = line.find('-->', pos)
+                if end < 0:
+                    break
+                comment, pos = False, end + 3
+            else:
+                start = line.find('<!--', pos)
+                if start < 0:
+                    parts.append(line[pos:])
+                    break
+                parts.append(line[pos:start])
+                parts.append(' ')
+                comment, pos = True, start + 4
+        yield ''.join(parts)
+
+
 def brushes_lines(text):
     """The text after the colon of every Brushes line ('- Brushes (notes): a, b (why)') or Brush line."""
     out = []
-    for line in text.splitlines():
+    for line in visible_lines(text):
         if not BRUSHES_LINE.match(line):
             continue
         rest = BRUSHES_LINE.sub("", line, count=1).lstrip("*")
@@ -129,7 +162,9 @@ def brushes_lines(text):
                     break
         rest = rest.lstrip()
         if rest.startswith(":"):
-            out.append(rest[1:])
+            value = re.sub(r"^\*\*", "", rest[1:])
+            if value.strip():
+                out.append(value)
     return out
 
 
