@@ -113,10 +113,10 @@ def parse(text):
         while lines and (match := KEY.fullmatch(lines[0].rstrip())) and match[1] not in keys:
             keys[match[1]] = match[2]
             lines.pop(0)
-        count = keys.get('Count', '')
+        count = re.match(r'([0-9]{1,6})(?=\s|$)', keys.get('Count', ''))
         cards.append(Card(raw[3:].strip(), [w.strip() for w in keys.get('Words', '').split(',') if w.strip()],
                           keys.get('Updated', ''), '\n'.join(lines).strip('\n'),
-                          int(count) if re.fullmatch('[0-9]{1,6}', count) else None,
+                          int(count[1]) if count else None,
                           keys.get('Before', '').strip().lower() or None, start, end))
     return cards
 

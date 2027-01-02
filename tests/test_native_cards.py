@@ -176,6 +176,26 @@ class Cards(unittest.TestCase):
         self.assertTrue(card.updated.startswith(NOW.strftime('%Y-')) and card.updated > '2026-01-03')
         self.assertFalse((self.root / 'history').exists())
 
+    def test_repeated_lesson_increments_count_with_a_remark_and_undo_restores_it(self):
+        path = self.root / 'cards/rules.md'
+        before = path.read_text().replace('Count: 2', 'Count: 4 (checked)')
+        path.write_text(before)
+        self.learn(dict(kind='same', old='Short answers'))
+        saved = path.read_text()
+        self.assertIn('Count: 5\n', saved)
+        self.assertIn('Keep answers short.', saved)
+        self.assertNotIn('checked', saved)
+        undo = self.ok('history.list', profileId='demo')['items'][0]['transactionId']
+        self.ok('history.undo', transactionId=undo)
+        self.assertEqual(path.read_text(), before)
+
+    def test_count_requires_a_complete_number_before_a_remark(self):
+        for value, expected in (('4 (checked)', 4), ('4', 4), ('4 notes', 4), ('4notes', None),
+                                ('not a count', None), ('1234567', None)):
+            with self.subTest(value=value):
+                text = f'## Lesson\nWords: lesson\nUpdated: 2026-01-02\nCount: {value}\nA fact.\n'
+                self.assertEqual(cards.parse(text)[0].count, expected)
+
     def test_learning_a_contradiction_replaces_the_card_and_keeps_the_old_one_in_history(self):
         self.learn(dict(kind='replace', old='Short answers', title='Long answers', words=['long', 'answer'],
                         text='Explain every step.'))
